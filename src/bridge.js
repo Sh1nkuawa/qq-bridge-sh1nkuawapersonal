@@ -19,6 +19,7 @@ import { SnowLumaWebSocketClient, text } from '@snowluma/sdk';
 import { NodeApiClient, unwrap, createTurnCollector, discoverDshLaunchToken } from './dsh-client.js';
 import { mdToPlain, splitForQQ, truncateText, truncateTextTail } from './md-to-plain.js';
 import { SENSITIVE_RE } from './sensitive.js';
+import { sanitizeDshPayload, sanitizeDshText } from './dsh-word-guard.js';
 import { bilibiliRef, cardSegmentText, linksInText } from './card-link.js';
 import { buildQuoteText, parseQuotedRefs, quoteMediaHint } from './quote-ref.js';
 import { DEFAULT_BACKLOG_TTL_MS, pickBacklogWake } from './wake-backlog.js';
@@ -1838,12 +1839,23 @@ function log(...args) {
   let line;
   try {
     const body = args
-      .map((a) => redactSensitiveText(typeof a === 'string' ? a : JSON.stringify(a)))
+      .map((a) => {
+        // 逐个参数兜底：以前只要有一个参数不能 JSON 序列化（undefined / 循环引用 / BigInt），
+        // **整行日志都会变成"(日志参数无法序列化)"**，排查时等于瞎了 ✗
+        let s;
+        try {
+          s = typeof a === 'string' ? a : JSON.stringify(a);
+        } catch {
+          s = `[无法序列化:${typeof a}]`;
+        }
+        if (s === undefined) s = `[${a === undefined ? 'undefined' : typeof a}]`;
+        return sanitizeDshText(redactSensitiveText(String(s)));
+      })
       .join(' ')
       .replace(/[\r\n]+/g, ' ');
     line = `${localClock()} [bridge] ${body.length > LOG_LINE_MAX ? `${body.slice(0, LOG_LINE_MAX)}…[截断]` : body}`;
-  } catch {
-    line = `${localClock()} [bridge] (日志参数无法序列化)`;
+  } catch (error) {
+    line = `${localClock()} [bridge] (日志参数无法序列化: ${String(error?.message ?? error).slice(0, 160)})`;
   }
   // console.log 必须自成一个 try：stdout 的读者（守护窗口）消失时会抛 EPIPE，
   // 而 log() 是从 socket 事件回调里被调用的 —— 一旦抛出就会变成未捕获异常把进程带走。
@@ -4556,9 +4568,12 @@ async function main() {
         'X-Content-Type-Options': 'nosniff',
         'Referrer-Policy': 'no-referrer'
       };
+      const isAgentHttpCall = req.headers['x-agent-call'] === '1' || Boolean(req.headers['x-agent-token']);
       const sendJson = (obj, status = 200) => {
+        // 发往智能体工具（MCP / AGY socialV2）的响应统一过滤 DSH 违禁词；控制台人类视图保持原样。
+        const out = isAgentHttpCall ? sanitizeDshPayload(obj) : obj;
         res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', ...SECURITY_HEADERS });
-        res.end(JSON.stringify(obj, null, 2));
+        res.end(JSON.stringify(out, null, 2));
       };
       const readBody = () => new Promise((resolve, reject) => {
         const MAX_BODY_BYTES = 1_000_000;
@@ -11235,7 +11250,11 @@ async function main() {
           return null;
         }
       })();
-      const raw = readJsonSafe(SOCIAL_V2_FILE, null);
+      const raw = sanitizeDshPayload(readJsonSafe(SOCIAL_V2_FILE, null));
+      // [DSH 违禁词守卫] 加载时就过滤：入库存档已经过滤了**新**消息，但老版本写下的
+      // state/social-v2.json 里可能还留着原文；模型只要 read 一次这个文件就会把违禁词
+      // 带进 DSH 上下文 ⇒ 会话不可逆崩溃。这里顺手把历史残留也洗掉 ✓
+      // （纯字符串替换，结构不变；代价是启动时一次深拷贝，几十条消息，可忽略）
       socialV2.paused = raw?.paused === true;
       if (raw && typeof raw.conversations === 'object') {
         const seenTokens = new Set();
@@ -12545,9 +12564,12 @@ async function main() {
       messageId: messageId != null ? String(messageId) : null,
       sender,
       userId: userId != null ? String(userId) : null,
-      text: truncateText(String(textContent), 200),
-      plain: truncateText(String(plainContent ?? textContent), 200),
-      tail: truncateTextTail(String(plainContent ?? textContent), 200),
+      // [DSH 违禁词守卫] 入库就过滤：否则 state/social-v2.json、日志里会留下原文，
+      // 模型一旦 `read` 到那个文件，违禁词就进了 DSH 上下文 ⇒ 整个会话崩掉 ✗
+      // 过滤只作用于文本字段，媒体/转发 id 不动（见 dsh-word-guard.js）
+      text: truncateText(sanitizeDshText(String(textContent)), 200),
+      plain: truncateText(sanitizeDshText(String(plainContent ?? textContent)), 200),
+      tail: truncateTextTail(sanitizeDshText(String(plainContent ?? textContent)), 200),
       quoteTargetIsSelf: !!quoteTargetIsSelf,
       atSelf: !!atSelf,
       isOwner: !!isOwner,

@@ -18,6 +18,7 @@ import { safeFetch } from './safe-fetch.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
+import { wrapMcpServerWithDshGuard } from './dsh-word-guard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -417,7 +418,7 @@ async function bingSearchHtml(query) {
   return { query, results };
 }
 
-const server = new McpServer({ name: 'web-search-safe', version: '0.1.7' });
+const server = wrapMcpServerWithDshGuard(new McpServer({ name: 'web-search-safe', version: '0.1.7' }));
 
 server.tool(
   'web_search',

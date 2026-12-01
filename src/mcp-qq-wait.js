@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
+import { wrapMcpServerWithDshGuard } from './dsh-word-guard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -71,7 +72,7 @@ async function agentApi(apiPath, init = {}) {
   return body;
 }
 
-const server = new McpServer({ name: 'qq-wait', version: '0.1.7' });
+const server = wrapMcpServerWithDshGuard(new McpServer({ name: 'qq-wait', version: '0.1.7' }));
 
 // [qq-bridge 本地补丁] 这里的工具定义必须与 src/mcp-snowluma-safe.js 里那份**保持同步**：
 // 合并上游 v0.1.7 后，等待工具新增了 purpose="reply"（首答前短静默）与 readThroughSeq 水位，

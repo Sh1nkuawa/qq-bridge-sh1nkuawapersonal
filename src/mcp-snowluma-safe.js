@@ -19,6 +19,7 @@ import { z } from 'zod';
 // 在 MCP 里拦会连「安全拒绝理由」都拿不到，反而让模型无法把话说清楚。
 import { SENSITIVE_RE } from './sensitive.js';
 import { serializeModelData } from './qq-model-view.js';
+import { wrapMcpServerWithDshGuard } from './dsh-word-guard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -172,7 +173,7 @@ async function legacyReadToolAllowed() {
   return String(status?.mode ?? '') === 'closed-agent';
 }
 
-const server = new McpServer({ name: 'snowluma-safe', version: '0.1.7' });
+const server = wrapMcpServerWithDshGuard(new McpServer({ name: 'snowluma-safe', version: '0.1.7' }));
 
 // ── 工具开关必须在**注册期**生效，而不是只在校验期 ──────────────────────────
 //

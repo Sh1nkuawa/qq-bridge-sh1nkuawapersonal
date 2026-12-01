@@ -14,6 +14,7 @@ import path from 'node:path';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import YAML from 'js-yaml';
 import { AbstractApiClient } from '@deepseek-ai/dsh-host-apiproxy/client';
+import { sanitizeDshPayload } from './dsh-word-guard.js';
 
 /** DSH home：凭据文件与（历史）启动日志都在这里。 */
 export function resolveDshHome() {
@@ -206,6 +207,10 @@ function wrapArgs(method, payload) {
   // 新版 SessionPromptRequest 强制要求 requestId。
   if (endpoint === 'session/prompt' && typeof body.requestId !== 'string') {
     body = { ...body, requestId: randomUUID() };
+  }
+  // 过滤会触发 DSH 会话崩溃的违禁词（只影响送往 DSH 的文本字段，不动图片 base64）。
+  if (endpoint === 'session/prompt' || endpoint === 'session/create' || endpoint === 'session/rename' || endpoint === 'session/updateQueue') {
+    body = sanitizeDshPayload(body);
   }
   const wrapper = METHOD_ARG_WRAPPERS[endpoint];
   if (wrapper === null) return { args: {} };

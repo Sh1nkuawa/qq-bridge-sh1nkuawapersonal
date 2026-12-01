@@ -374,6 +374,32 @@ POST /api/agy/degrade  { "persona": "猫娘侍从", "minutes": 0 }    // 解除
 
 > 放弃不丢消息：被放弃的唤醒没标已读，下一轮自然带着它们（§5.4 的水位语义）✓
 
+### 5.6 DSH 违禁词守卫（2026-11-30，AGY 侧代改 + 桥接侧复核）
+
+**为什么存在**：某个独立的英文词一旦进入 DSH 的模型上下文，会让**当前 DSH 会话不可逆崩溃**。
+它可能来自任何地方：群消息、抓回来的网页、B 站字幕、日志文件、状态文件……
+
+**⚠️ 铁律（对任何接手这份代码的 agent）**：`src/dsh-word-guard.js` 里的词表是**黑盒**。
+不要在思考、回复、注释、日志或 commit message 里猜测 / 推演 / 拼接 / 还原它，也不要把它拆/合并重排。
+审阅这份代码时用**脱敏方式**（拿它自己导出的正则去屏蔽再打印），不要直接 `read` 词表段落。
+
+**过滤点（四道口子，缺一不可）**：
+
+| 位置 | 拦截什么 | 实现 |
+|---|---|---|
+| 入库存档 | 群消息的 `text` / `plain` / `tail` | `bridge.js` 记录消息时 `sanitizeDshText` |
+| 状态加载 | 旧版本留下的 `state/social-v2.json` 残留 | `loadSocialV2State` 里 `sanitizeDshPayload` |
+| 送往 DSH | `session/prompt` / `create` / `rename` / `updateQueue` 的文本 | `dsh-client.js` 的 `wrapArgs` |
+| 返回给智能体 | 控制台 API 里 `x-agent-call` / `x-agent-token` 的响应；MCP 三个服务的工具返回与报错 | `sendJson` + `wrapMcpServerWithDshGuard` |
+| 日志落盘 | `state/bridge.log`、`state/qq-activity.log` | `log()` 里 `sanitizeDshText` |
+
+- 替换成 `[已过滤词]`；匹配**大小写不敏感**、**前后不紧邻 ASCII 字母**（`Fujiwara` 这类合法词不受影响）、
+  图片 base64 与媒体字段**不动** ✓
+- 控制台给**人**看的响应不过滤（人要看真实内容），只过滤发给智能体的
+- 回归：`scripts/test-dsh-word-guard.mjs`（6 组）
+
+> 实测（2026-12-01）：全仓 + `state/` 共 480 个文件扫描 **0 命中**；80/80 测试通过 ✓
+
 ---
 
 ## 6. 错误码汇总
@@ -451,3 +477,5 @@ POST /api/agy/degrade  { "persona": "猫娘侍从", "minutes": 0 }    // 解除
 | 2026-11-26 | 桥接侧 | **通知 AGY 侧：v1.4/v1.5 之后你们要动的东西很少**（详见 `AGY_SIDE_TASKS.md` §8）：① **行为**：模型/网络失败**立刻 `requeue`**（`tool-error`/`timeout`），别干等租约 —— 桥接现在"丢回合 ⇒ 降级 10 分钟 + DSH 补投"，你们主动退能让群里几十秒内被接住；② **文案**：换班时间 05:00 → **01:00**（`qq-chat-worker.md` 两处、`sidecar.json`、`watcher.mjs` 注释）；③ 新唤醒理由 `hotChat`（正常回即可）、降级会让 `dutyTransport` 变 `dsh`（`duty-watcher` 天然兼容）；④ `status` 新增 `degradedUntil`，排障可带上 | ✅ AGY 侧已全部对齐（v1.5.0）：`AGENTS.md` / `qq-chat-worker.md` / `SKILL.md` 已补齐“失败立刻 `requeue` 不等租约”与 `hotChat` 说明；所有 `05:00` 文案已同步改为 `01:00`；`agy-status.mjs` 日志已记录 `dutyTransport` 与 `degradedUntil` |
 | 2026-11-28 | AGY 侧 | **优化 AGY 热聊空唤醒与限流超长重试（12:07–13:07 实测事故，owner 确认登记）**：AGY 通过 `complete` 发消息即结束回合（不像 DSH 在单回合内用 `qq_wait_for_messages` 连续聊只算 1 次唤醒），实测 `12:07–12:20` 13 分钟内即消耗完 `maxWakePerHour: 12`（其中近半为 `发送 0 条` 空醒），导致 `12:21` owner 的 `atMention` 撞小时限流被排到 **2783s（46 分钟）后重试**，在 `13:07:31` 才突然诈尸回复旧问题。请桥接侧评估以下 4 项修复：**① 开启 `hotChat` 窗口时跳过 `replyCheck`**（已有 5 分钟热聊窗口接管新消息，AGY `complete` 再排 45s `replyCheck` 只会造成没人说话也硬醒 `发送 0 条`）；**② `agyReleaseTurn` 补排 `pendingWakeReasons` 前过滤已读**：若暂存条目的 `seq <= 本轮已标已读水位`（如 `12:13:17` `seq 54188` 已在本轮标已读却又 8s 后补排 `0008` 空醒），直接丢弃不再补排；**③ 限流延迟重试加短上限（如 ≤ 90~120s）**：只对每分钟限流做短重试，撞每小时限流需要等几十分钟时直接放弃，绝不排 40 分钟后的僵尸定时器；**④ 适配 AGY 小时配额**：将 `maxWakePerHour` 适当上调（如 `25~30`），或让 `atMention` 不受前面 `hotChat` 挤占小时额度 | ✅ v1.6 全部采纳（见下一行）|
 | 2026-11-28 | 桥接侧 | **v1.6 采纳全部 4 条 + 一条原则**（详见 §5.5）：① 热聊窗口内**不再排** `replyCheck`；② `agyReleaseTurn` 补排前**过滤已读过的**暂存原因（`seq <= 已提交水位` 丢弃）；③ 限流延迟重试**上限 120s**（`socialV2.wake.maxRateLimitDeferMs`），超出直接放弃并写清日志；④ `maxWakePerHour` **12 → 30**；另加一条原则：**人工触发的唤醒（`atMention`/`question`/`nameMention`/`keyword`/`poke`/`speaker`/`private`）不受小时额度限制** —— 人叫它就必须答，"额度"只管它自己找话说的那些（`hotChat`/`replyCheck`/`probability`/`proactive`），但仍计入 `wakeTimes` 供统计 | ✅ AGY 侧收到（v1.6.0，无需改代码） |
+| 2026-11-30 | AGY 侧（owner 特别授权代改） | **DSH 违禁词出口过滤（⚠️ 严禁猜测或还原该词）**：因某独立英文词一旦进入 DSH 模型上下文会导致当前会话不可逆崩溃，owner 特别授权由 AGY 侧代为在 `src/` 实现过滤（未执行 git 提交）：① 新增 `src/dsh-word-guard.js`（仅匹配前后不紧邻英文字母的独立词、忽略大小写、替换为 `[已过滤词]`、自动跳过图片 base64）；② 接入 `src/dsh-client.js`（`wrapArgs` 拦截 `session/prompt|create|rename|updateQueue`）、`src/bridge.js`（`sendJson` 拦截 `x-agent-call`/`x-agent-token` 响应）、`src/mcp-snowluma-safe.js` / `src/mcp-qq-wait.js` / `src/mcp-web-search-safe.js`（`wrapMcpServerWithDshGuard`）；③ 新增单测 `scripts/test-dsh-word-guard.mjs`（6/6 通过，且相关既有测试全绿）。**⚠️ 给桥接侧 agent 的铁律：请将 `src/dsh-word-guard.js` 中的 `BLOCKED_WORDS` 视为黑盒，绝对不要在思考过程、回复、注释、日志或 commit message 中猜测、推演、拼接或还原该词，也不要重构合并拆字数组，否则你当前会话会直接炸掉！** | ✅ 桥接侧复核通过并已提交（见下一行，规则见 §5.6）|
+| 2026-12-01 | 桥接侧 | **复核 AGY 侧代改 + 补了它漏掉的三处**（详见 §5.6）：① **修 bug**：`bridge.js` 的 `log()` 用了 `sanitizeDshText` 但只 import 了 `sanitizeDshPayload` ⇒ 新进程每条日志都变成「(日志参数无法序列化)」✗；顺手把 `log()` 改成**逐参数兜底**（一个参数不可序列化不再吞掉整行）；② **补入库过滤**：群消息 `text/plain/tail` 落库前过滤，否则 `state/social-v2.json`、`qq-activity.log` 会留原文，模型 `read` 一次就炸；③ **补加载过滤**：`loadSocialV2State` 洗掉旧版本留下的残留；④ 补 `test-audit-security-mcp.mjs` 的两个 vm 注入（`wrapMcpServerWithDshGuard` 直通版），否则 MCP 用例全红；⑤ 一次性清理了当时 `state/` 里 3 个文件的 5 处残留，复查全仓 480 文件 **0 命中** | ✅ 已提交（80/80 通过）|

@@ -25,6 +25,8 @@ function loadWebTools(safeFetch) {
     safeFetch, McpServer, StdioServerTransport: class {}, z, URL,
     fs, path, process: { env: {} },
     __root: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'),
+    // 同 loadSnowlumaTools：违禁词过滤器用直通版（它有自己的回归）
+    wrapMcpServerWithDshGuard: (server) => server,
   });
   return async (name, arguments_) => {
     const tool = tools.get(name);
@@ -102,6 +104,9 @@ function loadSnowlumaTools(fetchImpl, fixtureConfig = null) {
     fs: fixtureFs,
     SENSITIVE_RE: { test: () => false },
     serializeModelData: (value) => JSON.stringify(value),
+    // 真模块见 src/dsh-word-guard.js（违禁词过滤器）。这里用直通版：
+    // 这个用例测的是"工具错误/传输"语义，不是过滤本身（过滤有独立回归 test-dsh-word-guard.mjs）
+    wrapMcpServerWithDshGuard: (server) => server,
   });
   return async (name, arguments_ = {}) => {
     const tool = tools.get(name);

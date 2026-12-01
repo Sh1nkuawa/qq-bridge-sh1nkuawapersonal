@@ -11,7 +11,7 @@
 > （2026-10-05 实例：`src/bridge.js` 总行 14,108 / 非空行 13,693，差 415 行空行）。
 > **要在文档里写行数，就引用这里，别手抄**；二进制文件与生成物自己（本文件）不列行数（显示 `—`）。
 
-统计：共 **364** 个被跟踪文件（其中 362 个文本文件、合计 **80,538** 行） —— 文件自带说明 **340**、人工补写 **23**、待补 **1**。
+统计：共 **366** 个被跟踪文件（其中 364 个文本文件、合计 **80,740** 行） —— 文件自带说明 **342**、人工补写 **23**、待补 **1**。
 
 ## （仓库根）
 
@@ -73,7 +73,7 @@
 | --- | ---: | --- | --- |
 | [`群公告-新版草稿.md`](../docs/群公告-新版草稿.md) | 51 | 群公告（bot 第一人称版） | 文件自带（标题） |
 | [`AFFINITY.md`](../docs/AFFINITY.md) | 149 | 好感度（关系）系统设计 —— 阶段 1 | 文件自带（标题） |
-| [`AGY_CONTRACT.md`](../docs/AGY_CONTRACT.md) | 453 | AGY 传输层契约（bridge ↔ worker） | 文件自带（标题） |
+| [`AGY_CONTRACT.md`](../docs/AGY_CONTRACT.md) | 481 | AGY 传输层契约（bridge ↔ worker） | 文件自带（标题） |
 | [`AGY_FEATURE_GAPS.md`](../docs/AGY_FEATURE_GAPS.md) | 222 | AGY 侧能力缺口矩阵（2026-11-25） | 文件自带（标题） |
 | [`AGY_HANDOFF.md`](../docs/AGY_HANDOFF.md) | 324 | AGY 交接（给新会话的 agent） | 文件自带（标题） |
 | [`AGY_SIDE_TASKS.md`](../docs/AGY_SIDE_TASKS.md) | 246 | AGY 侧待办（给 Antigravity 里的 agent） | 文件自带（标题） |
@@ -313,7 +313,7 @@
 | [`test-audit-bridge.mjs`](../scripts/test-audit-bridge.mjs) | 440 | test-audit 子模块：桥接行为审计（跑在 audit-bridge-harness 的虚拟网关上） | 人工补写 |
 | [`test-audit-protocol-helpers.mjs`](../scripts/test-audit-protocol-helpers.mjs) | 42 | test-audit 子模块：协议审计的公共辅助函数 | 人工补写 |
 | [`test-audit-protocol.mjs`](../scripts/test-audit-protocol.mjs) | 376 | Offline regression tests. No real DSH/QQ endpoints or local credentials are read. | 文件自带 |
-| [`test-audit-security-mcp.mjs`](../scripts/test-audit-security-mcp.mjs) | 164 | Exercise MCP callbacks with a fake transport: no network, config or stdio server. | 文件自带 |
+| [`test-audit-security-mcp.mjs`](../scripts/test-audit-security-mcp.mjs) | 169 | Exercise MCP callbacks with a fake transport: no network, config or stdio server. | 文件自带 |
 | [`test-audit-security.mjs`](../scripts/test-audit-security.mjs) | 171 | Offline regression tests: no sockets, QQ messages, production config or secrets. | 文件自带 |
 | [`test-audit-setup-guards.mjs`](../scripts/test-audit-setup-guards.mjs) | 88 | Execute both real preset plugins against a captured tools service, without DSH/QQ. | 文件自带 |
 | [`test-audit-setup.mjs`](../scripts/test-audit-setup.mjs) | 132 | Offline integration tests. Every setup invocation receives its own repository and DSH_HOME. | 文件自带 |
@@ -398,6 +398,7 @@
 | [`test-voice.mjs`](../scripts/test-voice.mjs) | 343 | 语音发送自检： | 文件自带 |
 | [`test-wake-backlog.mjs`](../scripts/test-wake-backlog.mjs) | 78 | 积压唤醒的离线回归：过期丢弃 + 只补最新（纯函数）+ bridge 接线守卫。 | 文件自带 |
 | [`test-wake-delivered.mjs`](../scripts/test-wake-delivered.mjs) | 57 | "交付给当前回合的积压唤醒没被接住 → 回合结束要重排" 的源码守卫 | 文件自带 |
+| [`test-wake-quota.mjs`](../scripts/test-wake-quota.mjs) | 82 | 唤醒配额/限流的离线回归（2026-11-28 v1.6） | 文件自带 |
 | [`test-watchdog-bridge.mjs`](../scripts/test-watchdog-bridge.mjs) | 247 | watchdog-bridge（外部看门狗）纯函数 + 假探针回归测试：不联网、不杀进程、不启动桥接。 | 文件自带 |
 | [`test-watchdog-session-keep.mjs`](../scripts/test-watchdog-session-keep.mjs) | 64 | 回归：busy 看门狗在"DSH 明确报告无运行中回合"时**不许解绑会话**。 | 文件自带 |
 | [`trace-depth.mjs`](../scripts/trace-depth.mjs) | 58 | 找出 main() 的 body 在哪里被提前闭合（括号深度第一次回到 0 的那一行）。 | 文件自带 |
@@ -433,9 +434,9 @@
 | [`bili-direct.js`](../src/bili-direct.js) | 198 | B 站专用通道：**DoH 拿真实 IP → 直连**（绕过 mihomo 的 fake-ip / 代理路由） | 文件自带 |
 | [`bili-subtitle.js`](../src/bili-subtitle.js) | 286 | B 站字幕：抓取 → 清洗 → 分层压缩（长字幕适配）→ 缓存 + 按时间分页 | 文件自带 |
 | [`birthday.js`](../src/birthday.js) | 156 | 生日祝贺：判定"今天谁过生日" → 到点唤醒一次模型，由它写祝福并用自己的声音说一句日语。 | 文件自带 |
-| [`bridge.js`](../src/bridge.js) | 16,000 | QQ ↔ DeepSeek Harness 桥接主程序。 | 文件自带 |
+| [`bridge.js`](../src/bridge.js) | 16,022 | QQ ↔ DeepSeek Harness 桥接主程序。 | 文件自带 |
 | [`card-link.js`](../src/card-link.js) | 231 | QQ 分享卡片 / 小程序卡片 → 抽出「来源 + 标题 + 链接」的可读文本。 | 文件自带 |
-| [`dsh-client.js`](../src/dsh-client.js) | 913 | Node 环境的 DSH Web API 客户端。 | 文件自带 |
+| [`dsh-client.js`](../src/dsh-client.js) | 918 | Node 环境的 DSH Web API 客户端。 | 文件自带 |
 | [`feed.js`](../src/feed.js) | 389 | feed.js — 投喂（赞助）账本 + 爱发电订单核验 + DeepSeek 余额水位 | 文件自带 |
 | [`forward.js`](../src/forward.js) | 220 | 合并转发消息（合并聊天记录）相关纯函数： | 文件自带 |
 | [`hot-chat.js`](../src/hot-chat.js) | 47 | 热聊窗口（owner 2026-11-26 要求，AGY 侧在契约 §10 登记） | 文件自带 |
@@ -444,9 +445,9 @@
 | [`impersonator-guard.js`](../src/impersonator-guard.js) | 88 | 冒名守卫：群友把昵称/群名片改成"像 bot 的名字"时，自动给他改成「冒名·X」。 | 文件自带 |
 | [`link-bilibili.js`](../src/link-bilibili.js) | 208 | B 站链接 → 结构化短摘要（免登录官方接口）。 | 文件自带 |
 | [`mcp-host-server.js`](../src/mcp-host-server.js) | 93 | SnowLuma 网关状态查询 MCP server（stdio）。 | 文件自带 |
-| [`mcp-qq-wait.js`](../src/mcp-qq-wait.js) | 105 | mcp-qq-wait.js — **只**暴露 qq_wait_for_messages 的独立 MCP stdio 服务。 | 文件自带 |
-| [`mcp-snowluma-safe.js`](../src/mcp-snowluma-safe.js) | 1,727 | 安全版 QQ MCP server（stdio）。由 DSH 的 MCP 客户端 spawn。 | 文件自带 |
-| [`mcp-web-search-safe.js`](../src/mcp-web-search-safe.js) | 539 | 安全版 Web Search / Fetch MCP server（stdio）。由 DSH 的 MCP 客户端 spawn。 | 文件自带 |
+| [`mcp-qq-wait.js`](../src/mcp-qq-wait.js) | 106 | mcp-qq-wait.js — **只**暴露 qq_wait_for_messages 的独立 MCP stdio 服务。 | 文件自带 |
+| [`mcp-snowluma-safe.js`](../src/mcp-snowluma-safe.js) | 1,728 | 安全版 QQ MCP server（stdio）。由 DSH 的 MCP 客户端 spawn。 | 文件自带 |
+| [`mcp-web-search-safe.js`](../src/mcp-web-search-safe.js) | 540 | 安全版 Web Search / Fetch MCP server（stdio）。由 DSH 的 MCP 客户端 spawn。 | 文件自带 |
 | [`md-to-plain.js`](../src/md-to-plain.js) | 110 | 把 agent 的 Markdown 回复转成适合 QQ 发送的纯文本。 | 文件自带 |
 | [`meme-lib.js`](../src/meme-lib.js) | 399 | 本地表情包库（dsh-meme 图库接入）——纯函数 + 只读索引。 | 文件自带 |
 | [`model-prices.js`](../src/model-prices.js) | 290 | DeepSeek 官方价目表与峰谷分时判定（桥接侧自行维护）。 | 文件自带 |
@@ -479,6 +480,7 @@
 | [`voice-core.js`](../src/voice-core.js) | 501 | 语音发送的共享内核：独立工具（上级 voice-tool/ 的 voice-cli.mjs / voice-gui.mjs）与桥接都用同一套规则。 | 文件自带 |
 | [`voice-transcribe.js`](../src/voice-transcribe.js) | 210 | 收到的语音 → 文字（「听懂语音」）。 | 文件自带 |
 | [`wake-backlog.js`](../src/wake-backlog.js) | 34 | "繁忙期间积压的唤醒"怎么挑：① 过期的丢掉 ② 只补最新那条。 | 文件自带 |
+| [`wake-quota.js`](../src/wake-quota.js) | 57 | 唤醒配额与限流的纯函数（2026-11-28 v1.6） | 文件自带 |
 
 ## src/core
 
