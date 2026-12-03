@@ -11,7 +11,7 @@
 > （2026-10-05 实例：`src/bridge.js` 总行 14,108 / 非空行 13,693，差 415 行空行）。
 > **要在文档里写行数，就引用这里，别手抄**；二进制文件与生成物自己（本文件）不列行数（显示 `—`）。
 
-统计：共 **366** 个被跟踪文件（其中 364 个文本文件、合计 **80,740** 行） —— 文件自带说明 **342**、人工补写 **23**、待补 **1**。
+统计：共 **368** 个被跟踪文件（其中 366 个文本文件、合计 **80,951** 行） —— 文件自带说明 **344**、人工补写 **23**、待补 **1**。
 
 ## （仓库根）
 
@@ -163,7 +163,7 @@
 | 文件 | 行数 | 作用 | 来源 |
 | --- | ---: | --- | --- |
 | [`傲娇助手.md`](../roles/傲娇助手.md) | 7 | 傲娇助手 | 文件自带（标题） |
-| [`猫娘侍从.md`](../roles/猫娘侍从.md) | 76 | 角色卡：猫娘侍从（赛博陪伴） | 文件自带（标题） |
+| [`猫娘侍从.md`](../roles/猫娘侍从.md) | 83 | 角色卡：猫娘侍从（赛博陪伴） | 文件自带（标题） |
 | [`小鲸鱼.md`](../roles/小鲸鱼.md) | 226 | 角色卡：DeepSeek 小鲸鱼 —— QQ 群友版 | 文件自带（标题） |
 | [`README.md`](../roles/README.md) | 89 | 人格卡目录说明与写法约定 | 人工补写 |
 
@@ -331,6 +331,7 @@
 | [`test-console.mjs`](../scripts/test-console.mjs) | 107 | 控制台增强功能综合测试（node 直接调 API） | 文件自带 |
 | [`test-dsh-auth.mjs`](../scripts/test-dsh-auth.mjs) | 136 | DSH 鉴权适配回归测试（0.1.7 起）。 | 文件自带 |
 | [`test-dsh-v2-wait.mjs`](../scripts/test-dsh-v2-wait.mjs) | 97 | 二代等待逻辑的「实时」端到端测试：真建一个 qq-chat-v2 会话并向 DSH 提问， | 文件自带 |
+| [`test-dsh-word-guard.mjs`](../scripts/test-dsh-word-guard.mjs) | 98 | DSH 违禁词过滤回归测试（注意：同样拆字拼接，源码不含连续 5 字母原文）。 | 文件自带 |
 | [`test-encoding.mjs`](../scripts/test-encoding.mjs) | 54 | 启动器与编码自检： | 文件自带 |
 | [`test-endfield-daily.mjs`](../scripts/test-endfield-daily.mjs) | 511 | 终末地档案（MAAEND/MXU）的离线回归：档案默认值、声明式补丁、多日志监听、计数式完成判据。 | 文件自带 |
 | [`test-face-media.mjs`](../scripts/test-face-media.mjs) | 73 | QQ 内置表情（face）取图回落：faceImageUrlCandidates 的单元测试 + bridge 接线检查 | 文件自带 |
@@ -437,6 +438,7 @@
 | [`bridge.js`](../src/bridge.js) | 16,022 | QQ ↔ DeepSeek Harness 桥接主程序。 | 文件自带 |
 | [`card-link.js`](../src/card-link.js) | 231 | QQ 分享卡片 / 小程序卡片 → 抽出「来源 + 标题 + 链接」的可读文本。 | 文件自带 |
 | [`dsh-client.js`](../src/dsh-client.js) | 918 | Node 环境的 DSH Web API 客户端。 | 文件自带 |
+| [`dsh-word-guard.js`](../src/dsh-word-guard.js) | 106 | DSH 模型违禁词过滤器：拦截会触发 DSH 会话不可逆崩溃的特定独立英文词。 | 文件自带 |
 | [`feed.js`](../src/feed.js) | 389 | feed.js — 投喂（赞助）账本 + 爱发电订单核验 + DeepSeek 余额水位 | 文件自带 |
 | [`forward.js`](../src/forward.js) | 220 | 合并转发消息（合并聊天记录）相关纯函数： | 文件自带 |
 | [`hot-chat.js`](../src/hot-chat.js) | 47 | 热聊窗口（owner 2026-11-26 要求，AGY 侧在契约 §10 登记） | 文件自带 |
