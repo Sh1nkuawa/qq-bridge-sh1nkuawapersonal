@@ -7,7 +7,7 @@
   "env": {
     "AGY_BRIDGE_ROOT": "D:\\dsh\\qq-bridge",
     "AGY_PROJECT_ID": "b95c8587-da33-48a1-a23a-dc49a11276c7",
-    "AGY_MODEL": "flash",
+    "AGY_MODEL": "gemini-4-hydrogen-medium",
     "AGY_POLL_MS": "10000",
     "AGY_RESPAWN_COOLDOWN_MS": "180000",
     "AGY_PRUNE_MAX_AGE_HOURS": "48"

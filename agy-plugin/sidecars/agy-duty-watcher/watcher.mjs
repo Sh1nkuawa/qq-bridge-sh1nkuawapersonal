@@ -19,7 +19,7 @@ import path from 'node:path';
 
 const BRIDGE_ROOT = process.env.AGY_BRIDGE_ROOT || 'D:\\dsh\\qq-bridge';
 const PROJECT_ID = process.env.AGY_PROJECT_ID || 'b95c8587-da33-48a1-a23a-dc49a11276c7';
-const MODEL = process.env.AGY_MODEL || 'flash';
+const MODEL = process.env.AGY_MODEL || 'gemini-4-hydrogen-medium';
 const POLL_MS = Math.max(3000, Number(process.env.AGY_POLL_MS) || 10000);
 const RESPAWN_COOLDOWN_MS = Math.max(30000, Number(process.env.AGY_RESPAWN_COOLDOWN_MS) || 180000);
 const BRIDGE_RECOVER_GRACE_MS = Math.max(10000, Number(process.env.AGY_BRIDGE_RECOVER_GRACE_MS) || 35000);
@@ -279,7 +279,7 @@ function buildDutyPrompt(persona, triggerReason, roleCard = '') {
     `现在由你接班执行「${persona}」的 QQ 值守任务（触发原因：${triggerReason}）。`,
     `请严格遵守 D:\\geminiqq\\.agents\\rules\\AGENTS.md 与 qq-bot-operator 规范：`,
     `1. 工作目录切换到 D:\\dsh\\qq-bridge，先跑 node scripts/agy-status.mjs --persona ${persona} 确认 dutyTransport 为 "agy"。`,
-    `2. 领活与回话后等待一律使用 --loop --exit-on-not-on-duty --timeout-ms 90000，且调用 run_command 时不要设置 NotificationTimeoutSeconds（确保群里安静时 0 次唤醒模型、0 token 消耗，直到下一次有原因的真实唤醒或切班退出）。`,
+    `2. 领活与回话后等待一律使用 --loop --exit-on-not-on-duty --timeout-ms 90000，且调用 run_command 时不要设置 NotificationTimeoutSeconds，并把 WaitMsBeforeAsync 设为 2000（不要设 10000，避免发完消息白卡 8 秒阻塞热聊；确保群里安静时 0 次唤醒模型、0 token 消耗，直到下一次有原因的真实唤醒或切班退出）。`,
     `3. 串行处理单个回合：若提示【长提示词已落盘】，先完整 read_file 读完 .md 再作答；严禁调用任何 MCP qq_* 工具；PowerShell 管道传 JSON 前先设无 BOM UTF-8 $OutputEncoding。`,
     `4. 严格按照下方完整角色卡人设说话（自称、称呼、语气档、去AI味死刑表、喵口癖剂量等全部生效）；若下方未附带角色卡，首轮回复前必须先跑 node scripts/agy-api.mjs prompt --key <key> --session <会话令牌> 读完再发言。`,
     `5. 当脚本返回 IDLE not-on-duty 或 IDLE persona-on-dsh 时，立刻结束值守并收工。`,

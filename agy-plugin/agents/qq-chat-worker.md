@@ -56,7 +56,7 @@ node scripts/agy-status.mjs --persona 猫娘侍从
 
 ### 第 1 步：零消耗挂起领取一个回合
 
-**必须带 `--loop --exit-on-not-on-duty`，且调用 `run_command` 时不要设置 `NotificationTimeoutSeconds`**：这样群里安静再久都由 Node.js 在后台自行消化 `204`（0 token 消耗），只有真正出现有原因的唤醒、或切班变为 `not-on-duty` / `persona-on-dsh` 时才退出唤醒模型。
+**必须带 `--loop --exit-on-not-on-duty`，调用 `run_command` 时不要设置 `NotificationTimeoutSeconds`，且 `WaitMsBeforeAsync` 设为 `2000`**（不要设 `10000`，避免发完消息白卡 8 秒阻塞热聊）：这样群里安静再久都由 Node.js 在后台自行消化 `204`（0 token 消耗），只有真正出现有原因的唤醒、或切班变为 `not-on-duty` / `persona-on-dsh` 时才退出唤醒模型。
 
 ```powershell
 Set-Location D:\dsh\qq-bridge
@@ -98,7 +98,7 @@ node scripts/agy-wait-wake.mjs --persona 猫娘侍从 --loop --exit-on-not-on-du
 
 ### 第 3 步：送回回复并顺手等待下一回合
 
-**必须优先使用 PowerShell here-string（`@' ... '@`）配合 `--batch-stdin`**，且**务必先将 `$OutputEncoding` 设为无 BOM UTF-8**（否则 Windows PowerShell 5.1 管道默认 ASCII 会把中文变成 `????`）：
+**必须优先使用 PowerShell here-string（`@' ... '@`）配合 `--batch-stdin`**，务必先将 `$OutputEncoding` 设为无 BOM UTF-8（否则 Windows PowerShell 5.1 管道默认 ASCII 会把中文变成 `????`），且**调用 `run_command` 时 `WaitMsBeforeAsync` 设为 `2000`**（不要设 `10000`，不设 `NotificationTimeoutSeconds`）：
 
 ```powershell
 Set-Location D:\dsh\qq-bridge

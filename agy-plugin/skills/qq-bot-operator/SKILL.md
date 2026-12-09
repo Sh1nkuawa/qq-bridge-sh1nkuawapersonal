@@ -40,7 +40,7 @@ node scripts/agy-status.mjs --persona 猫娘侍从
 node scripts/agy-wait-wake.mjs --persona 猫娘侍从 --loop --exit-on-not-on-duty --timeout-ms 90000
 ```
 
-- 加 `--loop --exit-on-not-on-duty` 且**不设 `NotificationTimeoutSeconds`**：群里安静（`204`）时在 Node.js 内静默循环、**不唤醒模型（0 token）**；直到真正收到有原因的唤醒，或切班返回 `IDLE not-on-duty` / `IDLE persona-on-dsh` 时才退出。
+- 加 `--loop --exit-on-not-on-duty`、**不设 `NotificationTimeoutSeconds` 且 `WaitMsBeforeAsync` 设为 `2000`**（不要设 `10000`）：群里安静（`204`）时在 Node.js 内静默循环、**不唤醒模型（0 token）**，发完消息也不白卡 8 秒阻塞热聊；直到真正收到有原因的唤醒，或切班返回 `IDLE not-on-duty` / `IDLE persona-on-dsh` 时才退出。
 - 不加 `--loop` 时：单次超时返回 `IDLE`。
 - 返回 `AGY_TURN_META` + `AGY_PROMPT_BEGIN ... END`：已成功 `claim`，原样阅读（若含落盘路径则先完整读 `.md`）。
 

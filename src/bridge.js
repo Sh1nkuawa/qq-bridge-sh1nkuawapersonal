@@ -35,6 +35,7 @@ import { createSerialQueue } from './serialize.js';
 import { indexOfRole, shouldSwitch } from './persona-schedule.js';
 import { createAgyTransport } from './agy-transport.js';
 import { AGY_PROMPT_SPILL_BYTES, agyContextFilePath, agySpillPromptText, composeAgyPrompt, needsSpill, pickNewestWithinBudget } from './agy-prompt.js';
+import { composeAgySlimPrompt, slimImpressions, slimTopics } from './agy-slim-prompt.js';
 import { effectiveMaxWakePerMinute, isHotChat, nextHotChatUntil, normalizeHotChatWindowMs } from './hot-chat.js';
 import { isHumanWakeReason, normalizeMaxDeferMs, rateLimitDecision } from './wake-quota.js';
 import { AGY_DEGRADE_MS, isDegraded, normalizePersonaTransport, personaRoutingTable, resolvePersonaTransport, shouldDegradeToDsh } from './persona-transport.js';
@@ -11773,6 +11774,47 @@ async function main() {
     return p;
   }
 
+  /**
+   * AGY 路线的**精简** prompt（契约 §10 · AGY 侧 2026-12-09 请求）。
+   * 只给这轮真正要用的：角色/令牌/状态/唤醒/在场/印象(仅在场者)/话题(仅活跃几条)/行为要点/快照/值守说明。
+   * 目标：**< 8KB 免落盘**（省掉每轮一次 read_file 往返 3~5s + 上下文膨胀）。
+   */
+  function buildAgySlimPromptV2(key, reason, snapshot) {
+    const st = getSocialV2State(key);
+    const roleName = String(readRoleState().role || '').trim();
+    const now = Date.now();
+    // 在场：近 15 分钟说过话的人（最多 8 个）——@ 人只需要 userId
+    const present = [];
+    const speakers = [];
+    for (const m of [...(Array.isArray(st.recentMessages) ? st.recentMessages : [])].reverse()) {
+      if (!m || m.isSelf) continue;
+      if (now - Number(m.time || 0) > 15 * 60 * 1000) break;
+      const sender = String(m.sender ?? '').trim();
+      if (!sender || speakers.includes(sender)) continue;
+      speakers.push(sender);
+      present.push(`- ${sender}${m.userId ? `（userId ${m.userId}）` : ''}`);
+      if (present.length >= 8) break;
+    }
+    const memory = [
+      ...slimTopics(st.activeTopics, { max: 4, now }),
+      ...slimImpressions(st.memberImpressions, { speakers, max: 6 })
+    ];
+    const wc = st.wakeConfig ?? {};
+    const wakeText = `【当前唤醒】${String(reason || 'wake')}；未读 ${st.unread.length} 条；`
+      + `下次唤醒条件：${wc.mode === 'active' ? '活跃（任何消息）' : '潜水'}`
+      + (Array.isArray(wc.triggers?.keywords) && wc.triggers.keywords.length
+        ? `；关键词：${wc.triggers.keywords.slice(0, 6).join('/')}` : '');
+    return composeAgySlimPrompt({
+      roleName,
+      token: String(st.agentToken || ''),
+      stateBits: [`群 ${String(key).replace(/^group:/, '')}`, `在场 ${present.length} 人`],
+      wakeText,
+      present,
+      memory,
+      snapshot
+    });
+  }
+
   // 实际的 DSH prompt 投递（不再直接对外暴露，统一走 promptQueues 串行队列）。
   async function deliverPromptNow(key, promptText, opts = {}) {
     // ── 传输层：用不用 AGY **按值班者的人格**决定 ─────────────────────────────
@@ -11805,8 +11847,17 @@ async function main() {
             log(`[agy] 生成消息快照失败 ${key}：${error?.message ?? error}`);
           }
         }
-        // 拼装（快照 + 值守覆盖说明）在 src/agy-prompt.js，有离线测试钉住
-        const agyPrompt = composeAgyPrompt(promptText, snapshot);
+        // 2026-12-09 契约 §10（AGY 侧实测）：完整版每轮 22KB，其中 17KB 是**每轮重复**的
+        // DSH qq_* 工具说明书 + 全群印象 + 全部话题 ⇒ 每轮都要落盘 + 多一次 read_file 往返（3~5s）。
+        // 所以 AGY 路线改用**精简组装**（src/agy-slim-prompt.js），只给这轮真正要用的东西；
+        // 组装失败就退回完整版（宁可慢，也不能没提示词 ✗）。
+        let agyPrompt;
+        try {
+          agyPrompt = buildAgySlimPromptV2(key, opts.wakeReason, snapshot);
+        } catch (error) {
+          log(`[agy] 精简 prompt 组装失败，回退完整版 ${key}：${error?.message ?? error}`);
+          agyPrompt = composeAgyPrompt(promptText, snapshot);
+        }
         // notify:false —— 先别叫醒正在长轮询的 worker：等落盘改写完再叫，
         // 否则它拿到的是改写前的全文（2026-11-25 实测就是这样漏了 20446 字节的 prompt ✗）
         const turn = agyTransport.enqueue({
