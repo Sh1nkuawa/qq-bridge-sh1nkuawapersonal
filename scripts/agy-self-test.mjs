@@ -120,6 +120,34 @@ const server = http.createServer(async (req, res) => {
     const body = await readReqBody(req);
     return sendJson({ ok: true, key: body.key, category: body.category || 'all' });
   }
+  if (url.pathname === '/api/socialV2/memory-append' && req.method === 'POST') {
+    if (req.headers['x-agent-token'] !== TEST_SESSION_TOKEN) return sendJson({ ok: false, error: 'bad-agent-token' }, 403);
+    const body = await readReqBody(req);
+    return sendJson({ ok: true, key: body.key, category: body.category, content: body.content, extra: body.extra ?? {} });
+  }
+  if (url.pathname === '/api/socialV2/send-poke' && req.method === 'POST') {
+    if (req.headers['x-agent-token'] !== TEST_SESSION_TOKEN) return sendJson({ ok: false, error: 'bad-agent-token' }, 403);
+    const body = await readReqBody(req);
+    return sendJson({ ok: true, key: body.key, targetUserId: body.targetUserId });
+  }
+  if (url.pathname === '/api/socialV2/send-meme' && req.method === 'POST') {
+    if (req.headers['x-agent-token'] !== TEST_SESSION_TOKEN) return sendJson({ ok: false, error: 'bad-agent-token' }, 403);
+    const body = await readReqBody(req);
+    return sendJson({ ok: true, key: body.key, path: body.path });
+  }
+  if (url.pathname === '/api/socialV2/meme-list' && req.method === 'GET') {
+    if (req.headers['x-agent-token'] !== TEST_SESSION_TOKEN) return sendJson({ ok: false, error: 'bad-agent-token' }, 403);
+    return sendJson({ ok: true, key: url.searchParams.get('key'), memes: [{ path: 'happy/a.png' }] });
+  }
+  if (url.pathname === '/api/socialV2/send-sticker' && req.method === 'POST') {
+    if (req.headers['x-agent-token'] !== TEST_SESSION_TOKEN) return sendJson({ ok: false, error: 'bad-agent-token' }, 403);
+    const body = await readReqBody(req);
+    return sendJson({ ok: true, key: body.key, stickerId: body.stickerId });
+  }
+  if (url.pathname === '/api/socialV2/sticker-list' && req.method === 'GET') {
+    if (req.headers['x-agent-token'] !== TEST_SESSION_TOKEN) return sendJson({ ok: false, error: 'bad-agent-token' }, 403);
+    return sendJson({ ok: true, key: url.searchParams.get('key'), stickers: [{ id: 'stk1' }] });
+  }
   if (url.pathname === '/api/status' && req.method === 'GET') {
     return sendJson({ ok: true, snowlumaConnected: true });
   }
@@ -685,6 +713,45 @@ try {
     const st = await runScript('agy-api.mjs', ['status']);
     assert.equal(st.status, 0, st.stderr);
     assert.equal(JSON.parse(st.stdout).snowlumaConnected, true);
+
+    // 兼容 agy-slim-prompt.js 的简写子命令别名：poke / meme / sticker / memory-append
+    const pk = await runScript('agy-api.mjs', [
+      'poke', '--key', 'group:541026885', '--session', TEST_SESSION_TOKEN, '--user-id', '123456'
+    ]);
+    assert.equal(pk.status, 0, pk.stderr);
+    assert.equal(JSON.parse(pk.stdout).targetUserId, '123456');
+
+    const mmList = await runScript('agy-api.mjs', [
+      'meme', '--key', 'group:541026885', '--session', TEST_SESSION_TOKEN, '--tag', 'happy'
+    ]);
+    assert.equal(mmList.status, 0, mmList.stderr);
+    assert.equal(JSON.parse(mmList.stdout).memes.length, 1);
+
+    const mmSend = await runScript('agy-api.mjs', [
+      'meme', '--key', 'group:541026885', '--session', TEST_SESSION_TOKEN, '--path', 'happy/a.png'
+    ]);
+    assert.equal(mmSend.status, 0, mmSend.stderr);
+    assert.equal(JSON.parse(mmSend.stdout).path, 'happy/a.png');
+
+    const skList = await runScript('agy-api.mjs', [
+      'sticker', '--key', 'group:541026885', '--session', TEST_SESSION_TOKEN
+    ]);
+    assert.equal(skList.status, 0, skList.stderr);
+    assert.equal(JSON.parse(skList.stdout).stickers[0].id, 'stk1');
+
+    const skSend = await runScript('agy-api.mjs', [
+      'sticker', '--key', 'group:541026885', '--session', TEST_SESSION_TOKEN, '--sticker-id', 'stk1'
+    ]);
+    assert.equal(skSend.status, 0, skSend.stderr);
+    assert.equal(JSON.parse(skSend.stdout).stickerId, 'stk1');
+
+    const ma = await runScript('agy-api.mjs', [
+      'memory-append', '--key', 'group:541026885', '--session', TEST_SESSION_TOKEN, '--category', 'memberImpression', '--target', '小明', '--content', '爱玩游戏'
+    ]);
+    assert.equal(ma.status, 0, ma.stderr);
+    const maData = JSON.parse(ma.stdout);
+    assert.equal(maData.ok, true);
+    assert.equal(maData.extra.target, '小明');
   });
 
   // 18. Log format & secret redaction check

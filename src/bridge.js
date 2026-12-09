@@ -11938,6 +11938,10 @@ async function main() {
             ? `\n⚠️ partial=true：另有 **${skipped} 条更早的**没给 —— 收尾时桥接会**自动把它们一并标已读**，不会再来第二轮。`
               + '要补看就用 qq_get_unread_messages(afterSeq=0)（或 qq_get_recent_messages）。'
             : '')
+          + (Number(wakeSnapshot.personaSwitched?.skippedSelf) > 0
+            ? '\n⚠️ 刚换班：上面 recent 里如果是别的自称/口癖（比如「本猫…喵」），那是**上一位人格**说的，'
+              + '不是你说过的话 —— 按【当前角色】的自称和语气说话，别模仿它。'
+            : '')
           + '\n先处理当前消息；回复前如需确认后续补充，用 qq_wait_for_messages(purpose="reply") 补足短静默，已安静够久会立即返回，不要先长等。'
           + '收尾的已读由桥接自动提交，你也可以照常 qq_mark_read(throughSeq=readThroughSeq)；新到消息留待处理。';
       }
@@ -13433,7 +13437,16 @@ async function main() {
     }
     if (v2ToolEnabled('getRecent') && maxRecent > 0) {
       const unread = new Set(st.unread.map((m) => m.seq));
-      const recent = st.recentMessages.filter((m) => !Number.isSafeInteger(m.seq) || !unread.has(m.seq)).slice(-maxRecent);
+      const allRecent = st.recentMessages.filter((m) => !Number.isSafeInteger(m.seq) || !unread.has(m.seq));
+      // 2026-12-10 实测：01:00 换成小鲸鱼后它开始"本猫…喵"。会话确实重建了，污染来自**提示词** ——
+      // 快照 recent 段把上一位人格自己说过的话喂进去，模型当成"我最近的发言"在模仿口癖 ✗
+      // 所以：换班时刻之前自己说的话不进 recent，另加一条说明告诉它那是"上一位人格"说的。
+      const sinceAt = Number(readPersonaSince()?.at) || 0;
+      const staleSelf = sinceAt ? allRecent.filter((m) => m && m.isSelf && Number(m.time || 0) < sinceAt) : [];
+      const recent = (staleSelf.length
+        ? allRecent.filter((m) => !(m && m.isSelf && Number(m.time || 0) < sinceAt))
+        : allRecent).slice(-maxRecent);
+      if (staleSelf.length) packet.personaSwitched = { skippedSelf: staleSelf.length };
       for (const msg of recent.reverse()) if (!tryAdd('recent', msg)) break;
       packet.recent.reverse();
     }
@@ -14139,6 +14152,14 @@ async function main() {
   function writePersonaState(v) {
     try { atomicWriteJson(personaStateFile, v); } catch (error) { log(`[persona] 写状态失败：${error?.message ?? error}`); }
   }
+  // "这一任从何时开始"（换班/手动切角色的时刻）。用途：快照里区分"我"和"上一任人格"。
+  const personaSinceFile = path.join(STATE_DIR, 'persona-since.json');
+  function readPersonaSince() {
+    return readJsonSafe(personaSinceFile, { at: 0, role: '' });
+  }
+  function writePersonaSince(v) {
+    try { atomicWriteJson(personaSinceFile, v); } catch { /* ignore */ }
+  }
   function anyConversationBusy() {
     const keys = [
       ...(cfg.allow?.groups ?? []).map((g) => `group:${g}`),
@@ -14177,6 +14198,10 @@ async function main() {
     const prev = readRoleState().role ?? null;
     writeRoleState(name, readRoleState().mode);
     writePersonaState({ ...readPersonaState(), onDuty: name });
+    // 记下"这一任从何时开始"。换班/手动切角色后，快照 recent 段里**上一位人格自己说过的话**
+    // 要标出去 —— 2026-12-10 实测：01:00 换成小鲸鱼后它开始"本猫…喵"，就是把前任的发言
+    // 当成"我最近说过的话"在模仿口癖 ✗（会话确实重建了，污染来自提示词）
+    try { writePersonaSince({ at: Date.now(), role: String(name ?? '') }); } catch { /* ignore */ }
     const rebuilt = rebuildSessionsForRoleSwitch();
     let dropped = [];
     if (String(cfg.transport ?? 'dsh') === 'agy' && prev && prev !== name) {

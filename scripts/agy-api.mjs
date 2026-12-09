@@ -59,10 +59,10 @@ function printHelp() {
     '               prompt | message-detail (--message-id) | active-members | my-recent | social-state',
     '  [OneBot只读] onebot (--action get_group_list|get_group_member_list|get_group_msg_history --group-id --message-seq)',
     '               group-list | group-members (--group-id) | group-history (--group-id --message-seq)',
-    '  [记忆管理]   memory-remove (--category --content --target) | memory-clear (--category)',
-    '  [表达工具]   meme-list (--tag --query --limit) | meme-image (--path) | send-meme (--path)',
-    '               send-poke (--target-user-id) | voices | send-voice (--voice)',
-    '               sticker-list | sticker-note | collect-sticker | image-request (--prompt)',
+    '  [记忆管理]   memory-append (--category --content --target) | memory-remove (--category --content --target) | memory-clear (--category)',
+    '  [表达工具]   meme-list / meme (--tag --query --limit | --path) | meme-image (--path) | send-meme (--path)',
+    '               send-poke / poke (--target-user-id) | voices | send-voice (--voice)',
+    '               sticker-list | send-sticker / sticker (--sticker-id) | sticker-note | collect-sticker | image-request (--prompt)',
     '               slang-query (--q) | slang-submit (--content --context) | feedback (--level --message)',
     '  [群管理]     admin-status | mute-request (--user-id --reason) | announcement (--content)',
     '  [看图/视频]  message-images (--message-id) | sticker-image (--sticker-id) | self-image',
@@ -484,7 +484,33 @@ if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') {
       break;
     }
 
-    // ── 记忆删清（list/add 在 agy-tools.mjs） ────────────────────────────────
+    // ── 记忆增删清（完整 list 也见 agy-tools.mjs） ───────────────────────────
+    case 'memory-append':
+    case 'memory-add': {
+      requireKey();
+      let payload;
+      if (bodyOverride) {
+        const extra = bodyOverride.extra && typeof bodyOverride.extra === 'object' ? { ...bodyOverride.extra } : {};
+        if (bodyOverride.target && !extra.target) extra.target = bodyOverride.target;
+        payload = { key, ...bodyOverride, ...(Object.keys(extra).length ? { extra } : {}) };
+      } else {
+        const target = argOf('target', null, argv);
+        const pendingQuestion = argOf('pending-question', null, argv);
+        const extra = {
+          ...(target ? { target } : {}),
+          ...(pendingQuestion ? { pendingQuestion } : {})
+        };
+        payload = {
+          key,
+          category: argOf('category', 'activeTopic', argv),
+          content: argOf('content', '', argv),
+          ...(Object.keys(extra).length ? { extra } : {})
+        };
+      }
+      res = await requestApi({ method: 'POST', pathname: '/api/socialV2/memory-append', payload });
+      break;
+    }
+
     case 'memory-remove': {
       requireKey();
       const payload = bodyOverride
@@ -563,25 +589,41 @@ if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') {
       break;
     }
 
-    case 'send-meme': {
+    case 'send-meme':
+    case 'meme': {
       requireKey();
-      const payload = bodyOverride
-        ? { key, ...bodyOverride }
-        : {
-          key,
-          path: argOf('path', '', argv),
-          ...(argOf('reply-to', null, argv) != null ? { replyToMessageId: Number(argOf('reply-to', null, argv)) } : {}),
-          ...(argOf('at-user-id', null, argv) != null ? { atUserId: argOf('at-user-id', null, argv) } : {})
-        };
-      res = await requestApi({ method: 'POST', pathname: '/api/socialV2/send-meme', payload, timeoutMs: 120000 });
+      const memePath = argOf('path', null, argv);
+      if (cmd === 'meme' && !bodyOverride && !memePath) {
+        res = await requestApi({
+          method: 'GET',
+          pathname: '/api/socialV2/meme-list',
+          query: {
+            key,
+            tag: argOf('tag', null, argv),
+            query: argOf('query', null, argv),
+            limit: argOf('limit', null, argv)
+          }
+        });
+      } else {
+        const payload = bodyOverride
+          ? { key, ...bodyOverride }
+          : {
+            key,
+            path: memePath ?? '',
+            ...(argOf('reply-to', null, argv) != null ? { replyToMessageId: Number(argOf('reply-to', null, argv)) } : {}),
+            ...(argOf('at-user-id', null, argv) != null ? { atUserId: argOf('at-user-id', null, argv) } : {})
+          };
+        res = await requestApi({ method: 'POST', pathname: '/api/socialV2/send-meme', payload, timeoutMs: 120000 });
+      }
       break;
     }
 
-    case 'send-poke': {
+    case 'send-poke':
+    case 'poke': {
       requireKey();
       const payload = bodyOverride
         ? { key, ...bodyOverride }
-        : { key, targetUserId: argOf('target-user-id', '', argv) };
+        : { key, targetUserId: argOf('target-user-id', argOf('user-id', '', argv), argv) };
       res = await requestApi({ method: 'POST', pathname: '/api/socialV2/send-poke', payload, timeoutMs: 30000 });
       break;
     }
@@ -602,6 +644,26 @@ if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') {
       requireKey();
       res = await requestApi({ method: 'GET', pathname: '/api/socialV2/sticker-list', query: { key } });
       break;
+
+    case 'send-sticker':
+    case 'sticker': {
+      requireKey();
+      const sid = argOf('sticker-id', argOf('sticker', null, argv), argv);
+      if (cmd === 'sticker' && !bodyOverride && !sid) {
+        res = await requestApi({ method: 'GET', pathname: '/api/socialV2/sticker-list', query: { key } });
+      } else {
+        const payload = bodyOverride
+          ? { key, ...bodyOverride }
+          : {
+            key,
+            stickerId: sid ?? '',
+            ...(argOf('reply-to', null, argv) != null ? { replyToMessageId: Number(argOf('reply-to', null, argv)) } : {}),
+            ...(argOf('at-user-id', null, argv) != null ? { atUserId: argOf('at-user-id', null, argv) } : {})
+          };
+        res = await requestApi({ method: 'POST', pathname: '/api/socialV2/send-sticker', payload, timeoutMs: 120000 });
+      }
+      break;
+    }
 
     case 'sticker-note': {
       requireKey();
