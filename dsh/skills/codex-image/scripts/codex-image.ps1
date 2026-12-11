@@ -31,7 +31,7 @@ param(
     [string]$Proxy,
     [int]$TimeoutSec = 600,
     # Driver (agent) model that reads the prompt and calls the image tool.
-    [string]$Model = 'gpt-6-sol',
+    [string]$Model = 'gpt-6.2-sol',
     # Reasoning effort for that driver model: minimal|low|medium|high|xhigh|ultra|max.
     [string]$ReasoningEffort = 'high',
     # 参考图/待编辑图片（可选）。传了就走"改图/多图参考"模式：
