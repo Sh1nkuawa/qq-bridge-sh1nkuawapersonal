@@ -36,6 +36,7 @@ import { indexOfRole, shouldSwitch } from './persona-schedule.js';
 import { createAgyTransport } from './agy-transport.js';
 import { AGY_PROMPT_SPILL_BYTES, agyContextFilePath, agySpillPromptText, composeAgyPrompt, needsSpill, pickNewestWithinBudget } from './agy-prompt.js';
 import { composeAgySlimPrompt, slimImpressions, slimTopics } from './agy-slim-prompt.js';
+import { validateLocalImage } from './local-image.js';
 import { effectiveMaxWakePerMinute, isHotChat, nextHotChatUntil, normalizeHotChatWindowMs } from './hot-chat.js';
 import { isHumanWakeReason, normalizeMaxDeferMs, rateLimitDecision } from './wake-quota.js';
 import { AGY_DEGRADE_MS, isDegraded, normalizePersonaTransport, personaRoutingTable, resolvePersonaTransport, shouldDegradeToDsh } from './persona-transport.js';
@@ -5024,6 +5025,51 @@ async function main() {
           });
           if (r.ok) agyNoteWorkerSeen(r.turn?.persona ?? agyBody.persona);
           sendJson(r.ok ? { ok: true, turn: r.turn, leaseUntil: r.leaseUntil } : { ok: false, error: r.error }, r.http ?? 200);
+          return;
+        }
+        if (req.method === 'POST' && action === 'send-image') {
+          // AGY 原生生图闭环的最后一步（契约 §10 · AGY 侧 2026-12-12 需求）：
+          // 它在自己那边用 image-generator 出本地图，然后调这里把图发进群。
+          // 鉴权：只认控制台令牌（/api/agy/* 已经天然拒绝 x-agent-token）。
+          const body = agyBody ?? {};
+          const key = String(body.key ?? '').trim();
+          const filePath = String(body.filePath ?? '').trim();
+          const caption = String(body.caption ?? '').trim();
+          const atUserId = body.atUserId == null ? null : String(body.atUserId).trim();
+          const replyToMessageId = body.replyToMessageId == null ? null : String(body.replyToMessageId).trim();
+          const keyMatch = /^(group|private):(\d+)$/.exec(key);
+          if (!keyMatch) { sendJson({ ok: false, error: 'key 格式应为 group:群号 或 private:QQ号' }, 400); return; }
+          const [, kind, idRaw] = keyMatch;
+          const id = Number(idRaw);
+          // 白名单：与其它 /api/agy/* 一致，只允许配置里放行的会话
+          if (!allowed(kind, id, cfg)) { sendJson({ ok: false, error: `${kind} ${id} 不在白名单`, code: 'NOT_ALLOWED' }, 403); return; }
+          // atUserId：只接受 4~12 位数字 QQ 号（不接受 all/特殊值）
+          if (atUserId != null && atUserId !== '' && !/^\d{4,12}$/.test(atUserId)) {
+            sendJson({ ok: false, error: 'atUserId 必须是 4~12 位数字 QQ 号' }, 400);
+            return;
+          }
+          if (replyToMessageId != null && replyToMessageId !== '' && !/^-?[1-9]\d*$/.test(replyToMessageId)) {
+            sendJson({ ok: false, error: 'replyToMessageId 必须是非零整数（消息 id 可能为负数）' }, 400);
+            return;
+          }
+          // 本地图片安全校验：扩展名 + 大小 + **文件头**（防止把别的文件改名成 .png 发出去）
+          let info;
+          try {
+            info = validateLocalImage(filePath, { maxBytes: 20 * 1024 * 1024 });
+          } catch (error) {
+            sendJson({ ok: false, error: `图片校验异常：${error?.message ?? error}` }, 400);
+            return;
+          }
+          if (!info.ok) { sendJson({ ok: false, error: info.error, code: 'BAD_IMAGE' }, 400); return; }
+          try {
+            const sent = await sendLocalImageToChat(key, kind, id, filePath, { caption, atUserId, replyToMessageId, info });
+            log(`[agy] send-image ${key} 已发送（${info.bytes} 字节，messageId=${sent.messageId ?? '?'}）`);
+            sendJson({ ok: true, messageId: sent.messageId, bytes: info.bytes });
+          } catch (error) {
+            const msg = String(error?.message ?? error);
+            log(`[agy] send-image ${key} 失败：${msg}`);
+            sendJson({ ok: false, error: msg }, 502);
+          }
           return;
         }
         if (req.method === 'POST' && action === 'degrade') {
@@ -10106,6 +10152,85 @@ async function main() {
       throw new Error(`OneBot ${action} 失败: ${body.wording || body.retcode || res.status}${hint}`);
     }
     return body.data;
+  }
+
+  /**
+   * 把一张**本地图片**发进会话（AGY 原生 image-generator 的闭环出口，契约 §10 · 2026-12-12）。
+   * - 有 caption：先发一条独立文字气泡（带 reply/@ 挂在文字上），再发图片气泡
+   * - 无 caption：reply/@ 直接挂在图片气泡上
+   * - 发出后登记：持久化副本（state/generated-images）+ messageMediaStore + 最近消息，
+   *   这样群友之后**引用这张图**来改图时，桥接还能拿到本地原图 ✓
+   */
+  async function sendLocalImageToChat(key, kind, id, filePath, { caption = '', atUserId = null, replyToMessageId = null, info = null } = {}) {
+    const assertSendAllowed = captureSendGuard(key);
+    const buf = fs.readFileSync(filePath);
+    let captionId = null;
+    if (caption) {
+      const data = await onebotSend(kind, id, caption, replyToMessageId, atUserId);
+      captionId = data?.message_id != null ? String(data.message_id) : null;
+    }
+    const segments = [];
+    if (!caption && replyToMessageId) segments.push({ type: 'reply', data: { id: String(replyToMessageId) } });
+    if (!caption && atUserId) segments.push({ type: 'at', data: { qq: String(atUserId) } });
+    segments.push({ type: 'image', data: { file: 'base64://' + buf.toString('base64') } });
+    const action = kind === 'private' ? 'send_private_msg' : 'send_group_msg';
+    const params = kind === 'private'
+      ? { user_id: Number(id), message: segments }
+      : { group_id: Number(id), message: segments };
+    const httpUrl = String(cfg.snowluma?.httpUrl || 'http://127.0.0.1:3000').replace(/\/+$/, '');
+    // 与文本/表情共用 sendChain：保证"先文字后图"的顺序不被并发调用打乱
+    let sendResolve;
+    let sendReject;
+    const sendResult = new Promise((resolve, reject) => { sendResolve = resolve; sendReject = reject; });
+    sendChain = sendChain.then(async () => {
+      try {
+        await sleep(randInt(600, 1600));
+        assertSendAllowed();
+        const res = await fetch(`${httpUrl}/${action}`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            ...(cfg.snowluma?.httpToken || cfg.snowluma?.accessToken
+              ? { authorization: `Bearer ${cfg.snowluma.httpToken || cfg.snowluma.accessToken}` }
+              : {})
+          },
+          body: JSON.stringify(params),
+          signal: AbortSignal.timeout(30000)
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok || body.status !== 'ok' || body.retcode !== 0) {
+          const hint = res.status === 426 ? '（HTTP 426：snowluma.httpUrl 可能指向了 WebSocket 端口）' : '';
+          throw new Error(`OneBot ${action} 失败: ${body.wording || body.retcode || res.status}${hint}`);
+        }
+        sendResolve(body.data);
+      } catch (error) {
+        sendReject(error);
+      }
+    });
+    const data = await sendResult;
+    const messageId = data?.message_id != null ? String(data.message_id) : null;
+    // 持久化副本 + 关联入库（引用改图靠这个）
+    let persistent = filePath;
+    try {
+      const keepDir = path.join(STATE_DIR, 'generated-images');
+      fs.mkdirSync(keepDir, { recursive: true });
+      persistent = path.join(keepDir, `${Date.now()}-${path.basename(filePath)}`);
+      fs.copyFileSync(filePath, persistent);
+    } catch (error) {
+      log(`⚠️ send-image 副本保存失败（继续用临时路径）：${error?.message ?? error}`);
+      persistent = filePath;
+    }
+    if (messageId) {
+      const media = [{ kind: 'image', file: `local:${persistent}`, localPath: persistent, url: '' }];
+      let byRef = messageMediaStore.get(key);
+      if (!byRef) { byRef = new Map(); messageMediaStore.set(key, byRef); }
+      byRef.set(messageId, media);
+      recordSelfMessage(key, caption || '[我发的图]', {
+        media, hasMedia: true, imageSent: true, messageId
+      });
+      try { saveSocialV2State(); } catch { /* ignore */ }
+    }
+    return { messageId, captionId, bytes: info?.bytes ?? buf.length, persistent };
   }
 
   // ── 图片/表情字节解析（供一代自动内联与二代按需工具） ────────────────────

@@ -32,7 +32,8 @@ description: >-
      - **热聊盯人 / 收尾潜水**：`wake-config --speaker-ids <uid>` / `--active`（刚聊开免重复 `@`），聊完用 `wake-config --dive` 切回潜水
      - **回复前短静默 / 睡前观察**：`wait-reply` / `wait-sleep`
      - **原生看图**：`message-images --message-id <id>`（落盘到 `state/agy-frame-*.png`）→ `read_file` 看图 → `cleanup-frames` 清理；不看图时绝不假装看过。
-     - **表达与记忆**：`active-members`、`message-detail`、`memory-remove`/`memory-clear`、`meme-list`/`send-meme`、`send-poke`、`voices`/`send-voice`、`slang-query`/`slang-submit`、`bili-subtitle` 及 `agy-tools.mjs`（`memory-list`/`memory-add`/`sticker`/`voice`）。
+     - **原生生图（仅 `@` +「生图」开头）**：`image-request`（预检）→ `--consume`（扣配额）→ `invoke_subagent("image-generator")` 生成 PNG → `send-image --file <png> --at-user-id <senderId>` 发群；任一步失败立刻 `image-request --refund --sender-id <uid>` 退还配额，绝不向群聊暴露本机路径。
+     - **表达、记忆与网页**：`speak --text "中文" --ja "日语"`（TTS）、`active-members`、`message-detail`、`memory-query`/`memory-append`/`memory-remove`/`memory-clear`、`sticker-list`/`send-sticker`、`meme-list`/`send-meme`、`send-poke`、`voices`/`send-voice`、`slang-query`/`slang-submit`、`bili-subtitle`、`web-fetch --url <链接>`。
      - **AGY 剩余额度**：群友问额度/还能聊多久时，运行 `node scripts/agy-api.mjs agy-quota` 查看当前 Gemini / Claude&GPT 的 5 小时与每周剩余百分比和重置倒计时。
 5. **单回合尽量 3 分钟内出结果**：默认租约 10 分钟；若遇到长上下文分析或耗时操作超过 2~3 分钟，必须每 2~3 分钟跑一次 `agy-touch.mjs` 续租，避免超时重排。
 

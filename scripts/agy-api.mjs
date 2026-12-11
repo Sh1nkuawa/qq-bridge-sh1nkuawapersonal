@@ -1,7 +1,7 @@
 // agy-api.mjs —— AGY worker 通用桥接 API CLI（补齐 docs/AGY_FEATURE_GAPS.md 全部 🟡 能力与原生看图）
 //
 // 鉴权规则（严格遵守 AGY_FEATURE_GAPS.md §0）：
-//   1. /api/agy/*：只带 x-console-token，绝不带 x-agent-token（带上会 403）
+//   1. /api/agy/* 与 /api/tts/*（操作者通道）：只带 x-console-token，绝不带 x-agent-token（带上会 403）
 //   2. /api/socialV2/*、/api/images/*、/api/bili/*：带 x-console-token，传入 --session 时同时带 x-agent-token + x-agent-call: 1
 //   3. 绝不把 consoleToken、sessionToken、完整 prompt 或群友 QQ 号写进日志
 //   4. 写操作（POST）绝不自动重试；所有请求带硬超时 + Connection: close
@@ -10,14 +10,15 @@
 //   行为闭环：wake-config | wait-reply | wait-sleep
 //   读消息/认人：unread | recent | prompt | message-detail | active-members | my-recent | social-state | status
 //   OneBot只读：onebot | group-list | group-members | group-history
-//   记忆管理：memory-remove | memory-clear（list/add 见 agy-tools.mjs）
-//   表达工具：meme-list | meme-image | send-meme | send-poke | voices | send-voice | sticker-list | sticker-note | collect-sticker | image-request | slang-query | slang-submit | feedback
+//   记忆管理：memory-query | memory-list | memory-append | memory-remove | memory-clear
+//   表达工具：speak | meme-list | meme | meme-image | send-meme | send-poke | poke | voices | send-voice | sticker-list | send-sticker | sticker | sticker-note | collect-sticker | image-request | slang-query | slang-submit | feedback
 //   群管理：admin-status | mute-request | announcement
-//   看图/转发/字幕：message-images | sticker-image | self-image | cleanup-frames | forward-message | bili-subtitle
+//   看图/转发/字幕/网页：message-images | sticker-image | self-image | cleanup-frames | forward-message | bili-subtitle | web-fetch
 //   额度/通用：agy-quota | get | call
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { safeFetch } from '../src/safe-fetch.js';
 import {
   DEFAULT_RPC_TIMEOUT_MS,
   STATE_DIR,
@@ -59,14 +60,15 @@ function printHelp() {
     '               prompt | message-detail (--message-id) | active-members | my-recent | social-state',
     '  [OneBot只读] onebot (--action get_group_list|get_group_member_list|get_group_msg_history --group-id --message-seq)',
     '               group-list | group-members (--group-id) | group-history (--group-id --message-seq)',
-    '  [记忆管理]   memory-append (--category --content --target) | memory-remove (--category --content --target) | memory-clear (--category)',
-    '  [表达工具]   meme-list / meme (--tag --query --limit | --path) | meme-image (--path) | send-meme (--path)',
+    '  [记忆管理]   memory-query / memory-list (--category) | memory-append (--category --content --target) | memory-remove | memory-clear',
+    '  [表达工具]   speak (--text "中文" --ja "日语" --at-user-id) | meme-list / meme (--tag --query --limit | --path) | meme-image | send-meme',
     '               send-poke / poke (--target-user-id) | voices | send-voice (--voice)',
-    '               sticker-list | send-sticker / sticker (--sticker-id) | sticker-note | collect-sticker | image-request (--prompt)',
+    '               sticker-list | send-sticker / sticker (--sticker-id) | sticker-note | collect-sticker',
+    '               image-request (默认预检; --consume 扣配额 | --refund --sender-id 退配额) | send-image (--file --at-user-id --caption)',
     '               slang-query (--q) | slang-submit (--content --context) | feedback (--level --message)',
     '  [群管理]     admin-status | mute-request (--user-id --reason) | announcement (--content)',
-    '  [看图/视频]  message-images (--message-id) | sticker-image (--sticker-id) | self-image',
-    '               cleanup-frames | forward-message (--id) | bili-subtitle (--bvid --from-sec --max-chars)',
+    '  [看图/网页]  message-images (--message-id) | sticker-image (--sticker-id) | self-image',
+    '               cleanup-frames | forward-message (--id) | bili-subtitle (--bvid --from-sec --max-chars) | web-fetch (--url --max-chars)',
     '  [AGY 额度]   agy-quota（直接查本机 Antigravity 各模型池 5 小时与每周剩余额度及重置时间）',
     '  [通用]       get --path <...> | call --method <GET|POST> --path <...>'
   ].join('\n'));
@@ -90,6 +92,94 @@ if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') {
   } catch { /* ignore */ }
   console.log(JSON.stringify({ ok: true, removed }));
   process.exitCode = 0;
+} else if (cmd === 'web-fetch') {
+  const targetUrl = String(argOf('url', '', argv) ?? '').trim();
+  const maxChars = Math.min(30000, Math.max(500, Number(argOf('max-chars', '8000', argv)) || 8000));
+  if (!targetUrl) {
+    console.log(JSON.stringify({ ok: false, error: 'bad-request', message: '缺少 --url' }, null, 2));
+    process.exitCode = 2;
+  } else {
+    let parsedUrl = null;
+    try { parsedUrl = new URL(targetUrl); } catch { /* handled below */ }
+    const host = parsedUrl ? parsedUrl.hostname.toLowerCase() : '';
+    const pathname = parsedUrl ? parsedUrl.pathname : '';
+    const isBili = /(^|\.)bilibili\.com$/.test(host) || host === 'b23.tv' || host.endsWith('.b23.tv')
+      || /(^|\.)hdslb\.com$/.test(host) || /(^|\.)bilivideo\.(com|cn)$/.test(host);
+    const isBiliSensitive = isBili && (/^\/x\//.test(pathname) || /^\/video\//.test(pathname) || /^\/bangumi\//.test(pathname) || /^\/player\//.test(pathname));
+    if (isBiliSensitive) {
+      console.log(JSON.stringify({
+        ok: false,
+        error: 'bilibili-blocked',
+        message: 'B 站播放页/接口不支持匿名抓取，请改用 node scripts/agy-api.mjs bili-subtitle --bvid <BV号> --key <key> --session <会话令牌>'
+      }, null, 2));
+      process.exitCode = 1;
+    } else {
+      const stripHtml = (rawHtml) => {
+        const html = String(rawHtml ?? '');
+        const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+        const decode = (s) => s
+          .replace(/&nbsp;/gi, ' ')
+          .replace(/&amp;/gi, '&')
+          .replace(/&lt;/gi, '<')
+          .replace(/&gt;/gi, '>')
+          .replace(/&quot;/gi, '"')
+          .replace(/&#39;|&apos;/gi, "'")
+          .replace(/&#(\d+);/g, (_, n) => {
+            const cp = Number(n);
+            return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+          });
+        const title = titleMatch ? decode(titleMatch[1].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim().slice(0, 200) : '';
+        const cleaned = decode(
+          html
+            .replace(/<!--[\s\S]*?-->/g, ' ')
+            .replace(/<(script|style|noscript|svg|iframe|head)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+            .replace(/<\/(p|div|li|h[1-6]|tr|br|article|section)>/gi, '\n')
+            .replace(/<br\s*\/?>/gi, '\n')
+            .replace(/<[^>]+>/g, ' ')
+        )
+          .replace(/[ \t\r]+/g, ' ')
+          .replace(/\n[ \t]+/g, '\n')
+          .replace(/\n{3,}/g, '\n\n')
+          .trim();
+        return { title, text: cleaned };
+      };
+
+      const t0 = Date.now();
+      try {
+        const result = await safeFetch(targetUrl);
+        const bodyStr = String(result.body ?? '');
+        const isHtml = /html|xml/i.test(String(result.contentType || ''))
+          || /^\s*<(!doctype|html|head|\?xml)/i.test(bodyStr);
+        const extracted = isHtml ? stripHtml(bodyStr) : { title: '', text: bodyStr.trim() };
+        const textOut = extracted.text.slice(0, maxChars);
+        appendWorkerLog({
+          workerId,
+          persona,
+          event: 'api',
+          extra: { cmd: 'web-fetch', host, http: result.statusCode ?? 200, ok: true, ms: Date.now() - t0, chars: textOut.length }
+        });
+        console.log(JSON.stringify({
+          ok: true,
+          url: result.url ?? targetUrl,
+          statusCode: result.statusCode,
+          title: extracted.title,
+          contentChars: extracted.text.length,
+          truncated: Boolean(result.truncated) || extracted.text.length > maxChars,
+          text: textOut
+        }, null, 2));
+        process.exitCode = 0;
+      } catch (err) {
+        appendWorkerLog({
+          workerId,
+          persona,
+          event: 'error',
+          extra: { where: 'api:web-fetch', host, http: 0, ms: Date.now() - t0, error: err?.code || err?.name || 'fetch-error' }
+        });
+        console.log(JSON.stringify({ ok: false, error: 'web-fetch-failed', message: err?.message ?? String(err) }, null, 2));
+        process.exitCode = 1;
+      }
+    }
+  }
 } else if (cmd === 'agy-quota') {
   const lsAddr = String(argOf('ls-address', process.env.ANTIGRAVITY_LS_ADDRESS ?? '', argv) ?? '').trim();
   const csrf = String(process.env.ANTIGRAVITY_CSRF_TOKEN ?? '').trim();
@@ -261,8 +351,8 @@ if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') {
       connection: 'close'
     };
     if (method !== 'GET') headers['content-type'] = 'application/json';
-    // 严格遵守 §0：/api/agy/* 绝不带 x-agent-token（带上会 403）
-    if (!pathname.startsWith('/api/agy/') && sessionToken) {
+    // 严格遵守 §0：/api/agy/* 与 /api/tts/*（操作者通道）绝不带 x-agent-token（带上会 403）
+    if (!pathname.startsWith('/api/agy/') && !pathname.startsWith('/api/tts/') && sessionToken) {
       headers['x-agent-token'] = sessionToken;
       headers['x-agent-call'] = '1';
     }
@@ -484,7 +574,19 @@ if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') {
       break;
     }
 
-    // ── 记忆增删清（完整 list 也见 agy-tools.mjs） ───────────────────────────
+    // ── 记忆查增删清 ──────────────────────────────────────────────────────────
+    case 'memory-query':
+    case 'memory-list': {
+      requireKey();
+      const category = argOf('category', null, argv);
+      res = await requestApi({
+        method: 'GET',
+        pathname: '/api/socialV2/memory',
+        query: { key, ...(category ? { category } : {}) }
+      });
+      break;
+    }
+
     case 'memory-append':
     case 'memory-add': {
       requireKey();
@@ -566,6 +668,21 @@ if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') {
       break;
 
     // ── §2.3 表达 ────────────────────────────────────────────────────────────
+    case 'speak': {
+      requireKey();
+      const payload = bodyOverride
+        ? { key, ...bodyOverride }
+        : {
+          key,
+          text: argOf('text', '', argv),
+          ja: argOf('ja', '', argv),
+          ...(argOf('at-user-id', null, argv) != null ? { atUserId: argOf('at-user-id', null, argv) } : {})
+        };
+      // /api/tts/speak 为操作者通道（自动不带 x-agent-token），合成+发送超时给足 120s
+      res = await requestApi({ method: 'POST', pathname: '/api/tts/speak', payload, timeoutMs: 120000 });
+      break;
+    }
+
     case 'meme-list':
       requireKey();
       res = await requestApi({
@@ -688,10 +805,55 @@ if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') {
 
     case 'image-request': {
       requireKey();
-      const payload = bodyOverride
-        ? { key, token: sessionToken, ...bodyOverride }
-        : { key, token: sessionToken, prompt: argOf('prompt', '', argv), consume: !hasFlag('dry-run', argv) };
+      let payload;
+      if (bodyOverride) {
+        payload = { key, token: sessionToken, ...bodyOverride };
+      } else if (hasFlag('refund', argv)) {
+        const senderId = String(argOf('sender-id', argOf('user-id', '', argv), argv) ?? '').trim();
+        payload = { action: 'refund', key, token: sessionToken, ...(senderId ? { senderId } : {}) };
+      } else {
+        // 默认仅预检（consume: false），必须显式传 --consume 才扣配额，防止误调白扣次数
+        const consume = hasFlag('consume', argv) && !hasFlag('dry-run', argv);
+        const promptArg = argOf('prompt', null, argv);
+        payload = {
+          key,
+          token: sessionToken,
+          consume,
+          ...(promptArg != null ? { prompt: promptArg } : {})
+        };
+      }
       res = await requestApi({ method: 'POST', pathname: '/api/socialV2/image-request', payload, timeoutMs: 30000 });
+      break;
+    }
+
+    case 'send-image': {
+      requireKey();
+      let payload;
+      if (bodyOverride) {
+        payload = { key, ...bodyOverride };
+      } else {
+        const filePath = String(argOf('file', argOf('path', '', argv), argv) ?? '').trim();
+        if (!filePath) {
+          console.error(JSON.stringify({ ok: false, error: 'bad-request', message: '缺少 --file <本地图片路径>' }));
+          process.exit(2);
+        }
+        if (!fs.existsSync(filePath)) {
+          console.error(JSON.stringify({ ok: false, error: 'file-not-found', message: `图片文件不存在: ${filePath}` }));
+          process.exit(2);
+        }
+        const caption = argOf('caption', null, argv);
+        const atUid = argOf('at-user-id', null, argv);
+        const replyTo = argOf('reply-to', null, argv);
+        payload = {
+          key,
+          filePath: path.resolve(filePath),
+          ...(atUid != null && String(atUid).trim() ? { atUserId: String(atUid).trim() } : {}),
+          ...(caption != null && String(caption).trim() ? { caption: String(caption).trim() } : {}),
+          ...(replyTo != null && String(replyTo).trim() ? { replyToMessageId: Number(replyTo) } : {})
+        };
+      }
+      // /api/agy/send-image 为 AGY 专用发图端点（自动不带 x-agent-token）
+      res = await requestApi({ method: 'POST', pathname: '/api/agy/send-image', payload, timeoutMs: 120000 });
       break;
     }
 

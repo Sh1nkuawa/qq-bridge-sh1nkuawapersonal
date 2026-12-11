@@ -76,9 +76,17 @@ const server = http.createServer(async (req, res) => {
   if (supplied !== TEST_TOKEN) {
     return sendJson({ ok: false, error: 'bad-token' }, 403);
   }
-  // 模拟桥接鉴权规矩（AGY_FEATURE_GAPS §0）：/api/agy/* 带 x-agent-token 一律 403
-  if (url.pathname.startsWith('/api/agy/') && req.headers['x-agent-token']) {
-    return sendJson({ ok: false, error: 'agent-token-forbidden-on-agy' }, 403);
+  // 模拟桥接鉴权规矩（AGY_FEATURE_GAPS §0）：/api/agy/* 与 /api/tts/* 带 x-agent-token 一律 403
+  if ((url.pathname.startsWith('/api/agy/') || url.pathname.startsWith('/api/tts/')) && req.headers['x-agent-token']) {
+    return sendJson({ ok: false, error: 'agent-token-forbidden' }, 403);
+  }
+  if (url.pathname === '/api/tts/speak' && req.method === 'POST') {
+    const body = await readReqBody(req);
+    return sendJson({ ok: true, key: body.key, text: body.text, ja: body.ja, atUserId: body.atUserId ?? null });
+  }
+  if (url.pathname === '/api/socialV2/memory' && req.method === 'GET') {
+    if (req.headers['x-agent-token'] !== TEST_SESSION_TOKEN) return sendJson({ ok: false, error: 'bad-agent-token' }, 403);
+    return sendJson({ ok: true, key: url.searchParams.get('key'), activeTopics: [{ text: '测试话题' }], pendingThoughts: [], memberImpressions: {} });
   }
   // 模拟 /api/socialV2/* 与 /api/images/* 端点供 agy-api.mjs 测试
   if (url.pathname === '/api/socialV2/prompt' && req.method === 'GET') {
@@ -148,6 +156,11 @@ const server = http.createServer(async (req, res) => {
     if (req.headers['x-agent-token'] !== TEST_SESSION_TOKEN) return sendJson({ ok: false, error: 'bad-agent-token' }, 403);
     return sendJson({ ok: true, key: url.searchParams.get('key'), stickers: [{ id: 'stk1' }] });
   }
+  if (url.pathname === '/api/socialV2/image-request' && req.method === 'POST') {
+    if (req.headers['x-agent-token'] !== TEST_SESSION_TOKEN) return sendJson({ ok: false, error: 'bad-agent-token' }, 403);
+    const body = await readReqBody(req);
+    return sendJson({ ok: true, key: body.key, action: body.action ?? 'request', consume: Boolean(body.consume), senderId: body.senderId ?? '123456' });
+  }
   if (url.pathname === '/api/status' && req.method === 'GET') {
     return sendJson({ ok: true, snowlumaConnected: true });
   }
@@ -206,6 +219,16 @@ const server = http.createServer(async (req, res) => {
   }
 
   const body = await readReqBody(req);
+  if (req.method === 'POST' && action === 'send-image') {
+    return sendJson({
+      ok: true,
+      key: body.key,
+      filePath: body.filePath,
+      atUserId: body.atUserId ?? null,
+      caption: body.caption ?? null,
+      messageId: '987654'
+    });
+  }
   if (req.method === 'POST' && action === 'claim') {
     const r = transport.claim({
       turnId: body.turnId,
@@ -752,6 +775,60 @@ try {
     const maData = JSON.parse(ma.stdout);
     assert.equal(maData.ok, true);
     assert.equal(maData.extra.target, '小明');
+
+    // memory-query & speak（/api/tts/speak 操作者通道即使传了 --session 也绝不带 x-agent-token）
+    const mq = await runScript('agy-api.mjs', [
+      'memory-query', '--key', 'group:541026885', '--session', TEST_SESSION_TOKEN, '--category', 'activeTopic'
+    ]);
+    assert.equal(mq.status, 0, mq.stderr);
+    assert.equal(JSON.parse(mq.stdout).activeTopics[0].text, '测试话题');
+
+    const sp = await runScript('agy-api.mjs', [
+      'speak', '--key', 'group:541026885', '--session', TEST_SESSION_TOKEN, '--text', '晚安啦', '--ja', 'おやすみ', '--at-user-id', '123456'
+    ]);
+    assert.equal(sp.status, 0, `stdout=${sp.stdout} stderr=${sp.stderr}`);
+    const spData = JSON.parse(sp.stdout);
+    assert.equal(spData.ok, true);
+    assert.equal(spData.ja, 'おやすみ');
+    assert.equal(spData.atUserId, '123456');
+
+    // web-fetch 安全防内网 & B 站拦截校验
+    const wfLocal = await runScript('agy-api.mjs', ['web-fetch', '--url', 'http://127.0.0.1:3100/api/status']);
+    assert.equal(wfLocal.status, 1, '内网地址必须被 safeFetch 拦截');
+    assert.equal(JSON.parse(wfLocal.stdout).ok, false);
+
+    const wfBili = await runScript('agy-api.mjs', ['web-fetch', '--url', 'https://www.bilibili.com/video/BV1xx411c7mD']);
+    assert.equal(wfBili.status, 1, 'B 站播放页应提示改用 bili-subtitle');
+    assert.equal(JSON.parse(wfBili.stdout).error, 'bilibili-blocked');
+
+    // image-request 默认预检（consume: false）、--consume 扣配额、--refund 退配额、send-image（不带 x-agent-token）
+    const irPre = await runScript('agy-api.mjs', [
+      'image-request', '--key', 'group:541026885', '--session', TEST_SESSION_TOKEN
+    ]);
+    assert.equal(irPre.status, 0, irPre.stderr);
+    assert.equal(JSON.parse(irPre.stdout).consume, false);
+
+    const irCon = await runScript('agy-api.mjs', [
+      'image-request', '--key', 'group:541026885', '--session', TEST_SESSION_TOKEN, '--consume'
+    ]);
+    assert.equal(irCon.status, 0, irCon.stderr);
+    assert.equal(JSON.parse(irCon.stdout).consume, true);
+
+    const irRef = await runScript('agy-api.mjs', [
+      'image-request', '--key', 'group:541026885', '--session', TEST_SESSION_TOKEN, '--refund', '--sender-id', '123456'
+    ]);
+    assert.equal(irRef.status, 0, irRef.stderr);
+    assert.equal(JSON.parse(irRef.stdout).action, 'refund');
+
+    const dummyImg = path.join(tmpDir, 'gen-test.png');
+    fs.writeFileSync(dummyImg, Buffer.from(TINY_PNG_B64, 'base64'));
+    const si = await runScript('agy-api.mjs', [
+      'send-image', '--key', 'group:541026885', '--session', TEST_SESSION_TOKEN, '--file', dummyImg, '--at-user-id', '123456'
+    ]);
+    assert.equal(si.status, 0, `stdout=${si.stdout} stderr=${si.stderr}`);
+    const siData = JSON.parse(si.stdout);
+    assert.equal(siData.ok, true);
+    assert.equal(siData.atUserId, '123456');
   });
 
   // 18. Log format & secret redaction check

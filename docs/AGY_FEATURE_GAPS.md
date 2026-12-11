@@ -54,7 +54,7 @@ DSH 侧不是只有 snowluma 一个 server —— **4 个 server、49 个工具*
 |---|---|---|
 | `mcp-snowluma-safe.js` | 46 | 主体：读消息 / 发言 / 表情 / 语音 / 记忆 / 黑话 / 管理 |
 | `mcp-qq-wait.js` | 1 | `qq_wait_for_messages`（等消息，AGY 侧拆成 wait-reply / wait-sleep）|
-| `mcp-web-search-safe.js` | 2 | **`web_search` / `web_fetch` —— AGY 侧完全没有** ⚠️ |
+| `mcp-web-search-safe.js` | 2 | **`web_search` / `web_fetch` —— 搜索用 Antigravity 原生 `search_web`；抓正文用 AGY 侧 `agy-api.mjs web-fetch`（2026-12-12 已补）** ⚠️ |
 | `mcp-host-server.js` | 1 | `snowluma_status`（网关是否在线；AGY 可用 `get --path /api/status` 粗查）|
 
 逐条对账后，**真正缺的只有下面这些**（其余 36 个都有专属子命令或由桥接自动完成）：
@@ -103,7 +103,7 @@ DSH 侧不是只有 snowluma 一个 server —— **4 个 server、49 个工具*
 | `qq_send_poke`（拍一拍） | `POST /api/socialV2/send-poke` ⚠️ `{key, targetUserId}` | 群聊必传 targetUserId |
 | `qq_send_meme`（本地表情包库，141 张） | `GET /api/socialV2/meme-list?key=&tag=&query=&limit=` + `POST /api/socialV2/send-meme` `{key, path}` | 两步：先 list 拿 `path`，再 send；`tag` 支持 happy/angry/sad/shy/confused/daily |
 | `qq_list_voices` + `qq_send_voice`（语音库音效） | `GET /api/socialV2/voices?key=` + `POST /api/socialV2/send-voice` ⚠️ `{key, voice}` | 和"自己的声音(TTS)"是两套 |
-| `qq_generate_image`（生图） | ❌ **AGY 侧目前不能生图** | `POST /api/socialV2/image-request` 只做**校验与扣配额**，真正生成在 MCP 工具里 spawn `gen-image-worker.mjs`（AGY 没有 MCP）。⚠️ 所以 `agy-api.mjs image-request` 会**白扣次数却不出图**，别用。要恢复需桥接新增 `POST /api/agy/generate-image` |
+| `qq_generate_image`（生图） | ✅ **AGY 侧用自己的原生 `image-generator`**（10~20s 出本地 PNG，支持参考图），再用 `POST /api/agy/send-image` 发进群 | 闭环三步：① `image-request`（默认 `consume:false` 仅预检，`--consume` 才扣配额，失败用 `--refund` 退）② 原生 image-generator 出图 ③ `send-image --key --file --caption? --at-user-id? --reply-to --session`（桥接校验白名单 + 扩展名/大小/文件头，发图后返回 `messageId` 并登记引用改图）。**不要**走 Codex `gen-image-worker`（那是 DSH 侧的路） |
 | `qq_slang_query` / `qq_slang_submit` | `GET /api/socialV2/slang/query?key=&q=` / `POST /api/socialV2/slang/submit` `{key, content, context}` | 黑话 |
 | `qq_report_feedback` | `POST /api/socialV2/feedback` `{key, level, message}` | 卡住时留痕 |
 
@@ -166,7 +166,7 @@ AGY 每次会话的上下文是有限的。建议：靠 payload 里已经有的�
 1. ✅ **wake-config + wait**（§2.1）
 2. ✅ **prompt**（§2.2 第一条，角色卡全文）
 3. ✅ **message-detail / active-members**（§2.2）
-4. ⚠️ **meme / poke / 语音库**已通（§2.3）；**生图未通**（只扣配额不出图，需桥接新增端点）
+4. ✅ **meme / poke / 语音库 / 生图**（§2.3；生图 = AGY 原生 image-generator + `POST /api/agy/send-image`）
 5. ✅ **管理类**（§2.4）
 6. ✅ **三项桥接侧改动**（§3）：`complete.atUserId`、`/api/agy/onebot`、prompt 措辞（v1.3）；
    余额不做（AGY 侧用 `agy-quota`）

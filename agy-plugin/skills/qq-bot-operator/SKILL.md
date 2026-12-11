@@ -97,11 +97,20 @@ node scripts/agy-api.mjs wait-sleep --key group:541026885 --session <会话令�
 node scripts/agy-api.mjs message-images --key group:541026885 --session <会话令牌> --message-id <msgId>
 node scripts/agy-api.mjs cleanup-frames
 
+# 原生生图闭环（预检 -> 扣配额 -> image-generator 出图 -> send-image 发群；失败则 --refund 退配额）
+node scripts/agy-api.mjs image-request --key group:541026885 --session <会话令牌>
+node scripts/agy-api.mjs image-request --key group:541026885 --session <会话令牌> --consume
+node scripts/agy-api.mjs send-image --key group:541026885 --file <生成的PNG路径> --at-user-id <senderId>
+node scripts/agy-api.mjs image-request --key group:541026885 --session <会话令牌> --refund --sender-id <senderId>
+
 # 查询本机 Antigravity 剩余额度（5 小时 / 每周百分比与重置倒计时）
 node scripts/agy-api.mjs agy-quota
 
-# 认人与表达（更多见 node scripts/agy-api.mjs help）
+# 认人、记忆、TTS、表情与网页正文（更多见 node scripts/agy-api.mjs help）
 node scripts/agy-api.mjs active-members --key group:541026885 --session <会话令牌>
+node scripts/agy-api.mjs memory-query --key group:541026885 --session <会话令牌>
+node scripts/agy-api.mjs speak --key group:541026885 --text "晚安" --ja "おやすみ"
+node scripts/agy-api.mjs web-fetch --url "https://example.com"
 node scripts/agy-api.mjs meme-list --key group:541026885 --session <会话令牌> --tag happy --limit 8
 node scripts/agy-api.mjs send-meme --key group:541026885 --session <会话令牌> --path <meme路径>
 node scripts/agy-api.mjs send-poke --key group:541026885 --session <会话令牌> --target-user-id <uid>
