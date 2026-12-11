@@ -342,7 +342,7 @@
       ],
       "prefix": "生图",
       "dailyLimit": 5,
-      "backend": "auto",
+      "backend": "codex",
       "arkModel": "doubao-seedream-5.0-pro",
       "arkSize": "2K",
       "arkKeyFile": "",

@@ -103,7 +103,7 @@ DSH 侧不是只有 snowluma 一个 server —— **4 个 server、49 个工具*
 | `qq_send_poke`（拍一拍） | `POST /api/socialV2/send-poke` ⚠️ `{key, targetUserId}` | 群聊必传 targetUserId |
 | `qq_send_meme`（本地表情包库，141 张） | `GET /api/socialV2/meme-list?key=&tag=&query=&limit=` + `POST /api/socialV2/send-meme` `{key, path}` | 两步：先 list 拿 `path`，再 send；`tag` 支持 happy/angry/sad/shy/confused/daily |
 | `qq_list_voices` + `qq_send_voice`（语音库音效） | `GET /api/socialV2/voices?key=` + `POST /api/socialV2/send-voice` ⚠️ `{key, voice}` | 和"自己的声音(TTS)"是两套 |
-| `qq_generate_image`（生图） | `POST /api/socialV2/image-request` ⚠️ `{key, token:<agentToken>, prompt}` | 异步 1~4 分钟，桥接会自己发群里并 @ 人；**别催、别重复调** |
+| `qq_generate_image`（生图） | ❌ **AGY 侧目前不能生图** | `POST /api/socialV2/image-request` 只做**校验与扣配额**，真正生成在 MCP 工具里 spawn `gen-image-worker.mjs`（AGY 没有 MCP）。⚠️ 所以 `agy-api.mjs image-request` 会**白扣次数却不出图**，别用。要恢复需桥接新增 `POST /api/agy/generate-image` |
 | `qq_slang_query` / `qq_slang_submit` | `GET /api/socialV2/slang/query?key=&q=` / `POST /api/socialV2/slang/submit` `{key, content, context}` | 黑话 |
 | `qq_report_feedback` | `POST /api/socialV2/feedback` `{key, level, message}` | 卡住时留痕 |
 
@@ -166,7 +166,7 @@ AGY 每次会话的上下文是有限的。建议：靠 payload 里已经有的�
 1. ✅ **wake-config + wait**（§2.1）
 2. ✅ **prompt**（§2.2 第一条，角色卡全文）
 3. ✅ **message-detail / active-members**（§2.2）
-4. ✅ **meme / poke / 语音库 / 生图**（§2.3）
+4. ⚠️ **meme / poke / 语音库**已通（§2.3）；**生图未通**（只扣配额不出图，需桥接新增端点）
 5. ✅ **管理类**（§2.4）
 6. ✅ **三项桥接侧改动**（§3）：`complete.atUserId`、`/api/agy/onebot`、prompt 措辞（v1.3）；
    余额不做（AGY 侧用 `agy-quota`）
