@@ -262,12 +262,18 @@ export function createAgyTransport({
     for (const turn of [...turns.values()]) {
       if (turn.workerId && turn.leaseUntil && t > turn.leaseUntil) {
         stats.expired += 1;
+        // ⚠️ 必须在 requeue 之前取：requeue 里的 notifyWaiters 会把等活的那个 waiter
+        // 从 waiters 里摘掉，之后再查就永远是"没人等" ✗
+        // 用途（契约 §10 · AGY 侧 2026-12-13）：Antigravity 崩溃时旧会话会留下孤儿回合，
+        // 新会话已经在 wait；此时应当**先让新 worker 接盘**，而不是同一刻丢掉 + 降级。
+        const hasWaiter = [...waiters].some((w) => w.persona === turn.persona);
         const r = requeue({ turnId: turn.turnId, reason: 'lease-expired' });
         touched.push({
           turnId: turn.turnId,
           key: turn.key,
           persona: turn.persona,
           requeued: r.ok,
+          hasWaiter,
           error: r.error ?? null,
           attempts: r.attempts ?? turn.attempts
         });

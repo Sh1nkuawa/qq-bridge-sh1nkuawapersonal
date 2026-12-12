@@ -293,4 +293,57 @@ ok('★★ dropTurn：租约超时改走 DSH 时要把那条回合**从队列拿
   assert.equal(t.dropTurn(swept[0].turnId).ok, false);
 });
 
+ok('★★ 首次租约到期时**已有新 worker 在等活** ⇒ hasWaiter=true 且回合真的派给了它（防连坐）', async () => {
+  // 场景（契约 §10 · AGY 侧 2026-12-13 实测）：Antigravity 崩溃 ⇒ 旧会话留下孤儿 claimed 回合；
+  // 侧车拉起新会话开始 wait；5 分钟租约到期时**不能**同一刻丢掉 + 降级，要让它先接一次。
+  let clock = 50_000;
+  const t = createAgyTransport({ leaseMs: 1000, now: () => clock });
+  const turn = t.enqueue({ persona: 'p', key: 'g', prompt: 'x' });
+  t.claim({ turnId: turn.turnId, workerId: 'old-session' });
+  // 新会话挂了长轮询（旧会话已崩，不会再来）
+  const waiting = t.wait({ persona: 'p', workerId: 'new-session', timeoutMs: 5000 });
+  await new Promise((r) => setTimeout(r, 10));
+  clock += 1500;
+  const swept = t.sweep();
+  assert.equal(swept[0].requeued, true);
+  assert.equal(swept[0].hasWaiter, true, '应报告"有人等着接盘"');
+  assert.equal(swept[0].attempts, 1);
+  // 关键：那个等活的会话**真的拿到了**这条回合（桥接看到 hasWaiter 就不会丢它）
+  const got = await waiting;
+  assert.equal(got?.turnId, turn.turnId, '新 worker 必须能接到重排后的回合');
+  // notifyWaiters 只是把回合"递"给它，正式认领仍要调 claim（真实 worker 就是这么做的）
+  const claimed = t.claim({ turnId: got.turnId, workerId: 'new-session' });
+  assert.equal(claimed.ok, true, '新会话必须能认领成功（旧会话的 claim 已随重排清掉）');
+  assert.equal(t.pending('p'), 0, '被认领走后队列里不该再有');
+});
+
+ok('★★ 首次租约到期但**没人在等** ⇒ hasWaiter=false（这时才该丢+降级走 DSH）', () => {
+  let clock = 50_000;
+  const t = createAgyTransport({ leaseMs: 1000, now: () => clock });
+  const turn = t.enqueue({ persona: 'p', key: 'g', prompt: 'x' });
+  t.claim({ turnId: turn.turnId, workerId: 'w1' });
+  clock += 1500;
+  const swept = t.sweep();
+  assert.equal(swept[0].requeued, true);
+  assert.equal(swept[0].hasWaiter, false);
+});
+
+ok('★ 重排到上限（第 3 次到期，attempts 3 > maxAttempts 2）⇒ 不再重排，报 requeued-too-many', () => {
+  let clock = 50_000;
+  const t = createAgyTransport({ leaseMs: 1000, now: () => clock });
+  const turn = t.enqueue({ persona: 'p', key: 'g', prompt: 'x' });
+  for (let round = 1; round <= 2; round += 1) {
+    t.claim({ turnId: turn.turnId, workerId: `w${round}` });
+    clock += 1500;
+    const r = t.sweep()[0];
+    assert.equal(r.requeued, true, `第 ${round} 次到期应重排`);
+    assert.equal(r.attempts, round);
+  }
+  t.claim({ turnId: turn.turnId, workerId: 'w3' });
+  clock += 1500;
+  const third = t.sweep()[0];
+  assert.equal(third.requeued, false, '第三次到期应丢弃而不是重排');
+  assert.equal(third.error, 'requeued-too-many');
+});
+
 console.log(`\n全部通过：${n} 项断言组`);

@@ -845,6 +845,7 @@ try {
     for (const line of lines) {
       const obj = JSON.parse(line);
       assert.equal(typeof obj.at, 'number');
+      assert.equal(typeof obj.pid, 'number');
       assert.equal(typeof obj.workerId, 'string');
       assert.equal(typeof obj.persona, 'string');
       assert.equal(typeof obj.event, 'string');

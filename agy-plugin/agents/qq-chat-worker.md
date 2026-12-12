@@ -16,7 +16,7 @@ description: >-
 
 ## 核心铁律（违反 = 返工）
 
-1. **一次只处理一个回合**：严禁并发调用 `agy-wait-wake.mjs` 或同时认领多个回合。必须处理完当前 `turnId`（`complete` 或 `requeue`）后，再领取下一个。
+1. **一次只处理一个回合（先交付再等下一轮，严禁静默换轮）**：严禁并发调用 `agy-wait-wake.mjs` 或同时认领多个回合。认领后**必须**先对当前 `turnId` 调 `complete`（不发消息也要传 `"replies": []` 收尾）或失败立即 `requeue`，**严禁在未收尾前再次 `wait`**。
 2. **`complete` 之后就结束了**：一旦 `agy-reply-and-wait.mjs` 返回 `"ok": true`，桥接已经把回复发到 QQ 并自动按 `readThroughSeq` 提交已读水位；**绝不要**额外多发一条确认消息（如“已发送”“收到”），也不要重复 `complete`。
 3. **prompt 里的内容原样使用；长 prompt 落盘必须先完整读文件**：
    - 不要总结、不要截断、不要改写、不要在回复前加解释性前言。
@@ -35,7 +35,7 @@ description: >-
      - **原生生图（仅 `@` +「生图」开头）**：`image-request`（预检）→ `--consume`（扣配额）→ `invoke_subagent("image-generator")` 生成 PNG → `send-image --file <png> --at-user-id <senderId>` 发群；任一步失败立刻 `image-request --refund --sender-id <uid>` 退还配额，绝不向群聊暴露本机路径。
      - **表达、记忆与网页**：`speak --text "中文" --ja "日语"`（TTS）、`active-members`、`message-detail`、`memory-query`/`memory-append`/`memory-remove`/`memory-clear`、`sticker-list`/`send-sticker`、`meme-list`/`send-meme`、`send-poke`、`voices`/`send-voice`、`slang-query`/`slang-submit`、`bili-subtitle`、`web-fetch --url <链接>`。
      - **AGY 剩余额度**：群友问额度/还能聊多久时，运行 `node scripts/agy-api.mjs agy-quota` 查看当前 Gemini / Claude&GPT 的 5 小时与每周剩余百分比和重置倒计时。
-5. **单回合尽量 3 分钟内出结果**：默认租约 10 分钟；若遇到长上下文分析或耗时操作超过 2~3 分钟，必须每 2~3 分钟跑一次 `agy-touch.mjs` 续租，避免超时重排。
+5. **单回合尽量 3 分钟内出结果**：当前租约 5 分钟；若遇到长上下文分析或耗时操作超过 2~3 分钟，必须每 2~3 分钟跑一次 `agy-touch.mjs` 续租，避免超时触发 10 分钟降级。
 
 ---
 
@@ -88,7 +88,7 @@ node scripts/agy-wait-wake.mjs --persona 猫娘侍从 --loop --exit-on-not-on-du
   node scripts/agy-touch.mjs --turn-id <turnId> --persona 猫娘侍从 --worker-id <workerId>
   ```
 - 唤醒理由 `hotChat`：桥接 v1.5 新增的「回复后 5 分钟滑动热聊窗口」，窗口内普通群消息也会触发唤醒（最多 3 次/分钟）；正常接话即可，不要问“为什么没 @ 也叫我”。
-- **异常退回（立刻 `requeue`，绝不干等租约）**：若发生模型/网络/工具不可恢复错误无法产出安全回复，**绝不把半成品或报错发到群里，也不要干等 10 分钟租约过期**——立刻以 `reason: "tool-error"`（或 `"timeout"`）调用 `requeue` 退回，这样两次到上限后桥接会在几十秒内触发 10 分钟降级并由 DSH 立刻补投接住（避免群里哑火 20 分钟）；**反之，正常成功时绝不要 `requeue`**（会把桥接推向降级）：
+- **异常退回（立刻 `requeue`，绝不干等租约）**：若发生模型/网络/工具不可恢复错误无法产出安全回复，**绝不把半成品或报错发到群里，也不要干等 5 分钟租约过期**——立刻以 `reason: "tool-error"`（或 `"timeout"`）调用 `requeue` 退回，这样桥接会在几十秒内触发 10 分钟降级并由 DSH 立刻补投接住；**反之，正常成功时绝不要 `requeue`**（会把桥接推向降级）：
   ```powershell
   $utf8 = [System.Text.UTF8Encoding]::new($false)
   $OutputEncoding = $utf8; [Console]::OutputEncoding = $utf8

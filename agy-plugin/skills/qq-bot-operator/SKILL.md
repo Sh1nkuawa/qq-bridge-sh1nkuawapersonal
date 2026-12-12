@@ -13,7 +13,7 @@ description: >-
 
 ## 核心铁律
 
-1. **一次只处理一个回合**：禁止并发领活；完成（`complete`）或退回（`requeue`）当前回合后再领下一条。
+1. **一次只处理一个回合（先交付再等下一轮，严禁静默换轮）**：禁止并发领活；认领后**必须**先完成（`complete`，不说话也要交 `"replies": []`）或退回（`requeue`）当前回合，**严禁未收尾前再次 `wait`**。
 2. **`complete` 之后就结束了**：桥接发完回复会自动按 `readThroughSeq` 标已读，严禁额外补发“已发送”之类的确认消息。
 3. **prompt 原样使用 + 落盘必读**：禁止截断或改写 `prompt`；若开头出现 `【长提示词已落盘】` 指向 `D:\dsh\qq-bridge\state\agy-context-<turnId>.md`，**必须先用文件读取工具完整通读该文件后再作答**，严禁猜内容。
 4. **完整角色卡必读 + 群消息就在 `【本次消息快照】` 里 + 禁止调用 MCP `qq_*` 工具**：若会话开场未注入完整角色卡，首轮回复前**必须**先跑 `node scripts/agy-api.mjs prompt --key <key> --session <会话令牌>` 读完角色卡再发言；快照已含最新 12 条，若 `partial=true` 且需补读更早消息请用 `unread --after-seq 0 --limit 30` 或 `recent --limit 30`（绝不要交空 `[]` 等下一轮）；联网搜热点用 Antigravity 内置 `search_web`；看图用 `message-images` 落盘后 `read_file` 原生看图，没看图绝不假装看过。
@@ -60,7 +60,7 @@ $OutputEncoding = $utf8; [Console]::OutputEncoding = $utf8
 - **只看不说**（桥接仍自动标已读）：传 `"replies": []`。
 - **引用回复某条消息**：加 `"replyToMessageId": -1234567890`。
 - **@ 某位群友**（v1.3，仅作用于第一条回复）：加 `"atUserId": "123456789"`。
-- **异常退回队首（立刻退，绝不干等租约）**：发生不可恢复的模型/网络/工具错误时，**不要把半成品发到群里，也不要干等 10 分钟租约**——立刻用 `reason: "tool-error"`（或 `"timeout"`）退回，便于桥接几十秒内降级 10 分钟并由 DSH 补投；成功时绝不要 `requeue`：
+- **异常退回队首（立刻退，绝不干等租约）**：发生不可恢复的模型/网络/工具错误时，**不要把半成品发到群里，也不要干等 5 分钟租约**——立刻用 `reason: "tool-error"`（或 `"timeout"`）退回，便于桥接几十秒内降级 10 分钟并由 DSH 补投；成功时绝不要 `requeue`：
   ```powershell
   $utf8 = [System.Text.UTF8Encoding]::new($false)
   $OutputEncoding = $utf8; [Console]::OutputEncoding = $utf8

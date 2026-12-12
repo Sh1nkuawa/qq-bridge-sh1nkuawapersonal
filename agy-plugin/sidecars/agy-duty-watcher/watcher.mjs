@@ -23,6 +23,8 @@ const MODEL = process.env.AGY_MODEL || 'gemini-4-hydrogen-medium';
 const POLL_MS = Math.max(3000, Number(process.env.AGY_POLL_MS) || 10000);
 const RESPAWN_COOLDOWN_MS = Math.max(30000, Number(process.env.AGY_RESPAWN_COOLDOWN_MS) || 180000);
 const BRIDGE_RECOVER_GRACE_MS = Math.max(10000, Number(process.env.AGY_BRIDGE_RECOVER_GRACE_MS) || 35000);
+const STARTUP_GRACE_MS = Math.max(0, Number(process.env.AGY_STARTUP_GRACE_MS ?? 15000));
+const NO_WORKER_CONFIRM_TICKS = Math.max(1, Number(process.env.AGY_NO_WORKER_CONFIRM_TICKS) || 2);
 const PRUNE_MAX_AGE_HOURS = Number.isFinite(Number(process.env.AGY_PRUNE_MAX_AGE_HOURS))
   ? Math.max(0, Number(process.env.AGY_PRUNE_MAX_AGE_HOURS))
   : 48;
@@ -280,7 +282,7 @@ function buildDutyPrompt(persona, triggerReason, roleCard = '') {
     `请严格遵守 D:\\geminiqq\\.agents\\rules\\AGENTS.md 与 qq-bot-operator 规范：`,
     `1. 工作目录切换到 D:\\dsh\\qq-bridge，先跑 node scripts/agy-status.mjs --persona ${persona} 确认 dutyTransport 为 "agy"。`,
     `2. 领活与回话后等待一律使用 --loop --exit-on-not-on-duty --timeout-ms 90000，且调用 run_command 时不要设置 NotificationTimeoutSeconds，并把 WaitMsBeforeAsync 设为 2000（不要设 10000，避免发完消息白卡 8 秒阻塞热聊；确保群里安静时 0 次唤醒模型、0 token 消耗，直到下一次有原因的真实唤醒或切班退出）。`,
-    `3. 串行处理单个回合：若提示【长提示词已落盘】，先完整 read_file 读完 .md 再作答；严禁调用任何 MCP qq_* 工具；PowerShell 管道传 JSON 前先设无 BOM UTF-8 $OutputEncoding。`,
+    `3. 串行处理单个回合：认领后必须先完成本轮收尾（complete，不发消息也要交 replies: []，或失败立即 requeue），严禁未收尾前再次 wait 静默换轮；若提示【长提示词已落盘】，先完整 read_file 读完 .md 再作答；严禁调用任何 MCP qq_* 工具；PowerShell 管道传 JSON 前先设无 BOM UTF-8 $OutputEncoding。`,
     `4. 严格按照下方完整角色卡人设说话（自称、称呼、语气档、去AI味死刑表、喵口癖剂量等全部生效）；若下方未附带角色卡，首轮回复前必须先跑 node scripts/agy-api.mjs prompt --key <key> --session <会话令牌> 读完再发言。`,
     `5. 当脚本返回 IDLE not-on-duty 或 IDLE persona-on-dsh 时，立刻结束值守并收工。`,
     `6. 为防止上下文超限，本会话累计完成 20 轮 complete 后请主动结束值守并收工，由侧车自动拉起新会话无缝接力。`
@@ -384,8 +386,10 @@ function hasLiveLocalWorker(persona) {
 }
 
 const state = loadState();
+const startedAt = Date.now();
 let consecutiveErrors = 0;
 let bridgeRecoveredAt = 0;
+let consecutiveNoWorkerTicks = 0;
 
 async function tick() {
   const res = await fetchBridgeStatus();
@@ -410,6 +414,7 @@ async function tick() {
   const prevOnDuty = state.lastOnDuty;
 
   if (dutyTransport !== 'agy' || !onDuty) {
+    consecutiveNoWorkerTicks = 0;
     if (prevTransport !== dutyTransport || prevOnDuty !== onDuty) {
       log('duty-not-agy', { dutyTransport, onDuty });
       state.lastDutyTransport = dutyTransport;
@@ -428,6 +433,7 @@ async function tick() {
 
   // 本地已有活着的 agy-wait-wake 进程在轮询该人格 ⇒ 绝不重复拉起第二个会话
   if (liveLocalPid) {
+    consecutiveNoWorkerTicks = 0;
     if (switchedIntoAgy) {
       state.lastDutyTransport = dutyTransport;
       state.lastOnDuty = onDuty;
@@ -438,24 +444,45 @@ async function tick() {
   }
 
   const sinceLastSpawn = now - (state.lastSpawnAt || 0);
+  const inStartupGrace = !ONCE && (now - startedAt) < STARTUP_GRACE_MS;
   const queueDepth = Number(st.queue?.[onDuty] ?? 0);
   const workerSeenAt = Number(st.workerSeenByPersona?.[onDuty] ?? st.onDutyWorkerSeenAt ?? 0);
   const workerAgeMs = workerSeenAt > 0 ? now - workerSeenAt : Infinity;
   const workerMissingOrStale = Boolean(st.onDutyStale) || workerAgeMs > 180000;
 
   let triggerReason = null;
+  let checkedRunning = false;
+  let runningId = null;
   if (switchedIntoAgy) {
     triggerReason = prevTransport === null ? 'watcher-startup-on-agy' : `switch:${prevTransport || 'none'}->agy`;
   } else if (inBridgeRecoverGrace) {
+    consecutiveNoWorkerTicks = 0;
     if (ONCE) log('skip-spawn-recover-grace', { persona: onDuty, remainMs: BRIDGE_RECOVER_GRACE_MS - (now - bridgeRecoveredAt) });
     return;
-  } else if (sinceLastSpawn >= RESPAWN_COOLDOWN_MS && (workerMissingOrStale || queueDepth > 0)) {
-    const runningId = await hasRunningWorkerConversation(onDuty);
-    if (runningId) {
-      if (ONCE) log('worker-already-running', { persona: onDuty, conversationId: runningId });
-      return;
+  } else if (sinceLastSpawn >= RESPAWN_COOLDOWN_MS) {
+    if (workerMissingOrStale || queueDepth > 0) {
+      runningId = await hasRunningWorkerConversation(onDuty);
+      checkedRunning = true;
+      if (runningId) {
+        consecutiveNoWorkerTicks = 0;
+        if (ONCE) log('worker-already-running', { persona: onDuty, conversationId: runningId });
+        return;
+      }
+      triggerReason = workerMissingOrStale ? 'worker-stale-or-rotated' : 'pending-queue-no-worker';
+    } else if (!inStartupGrace) {
+      // AGY 崩溃重启或旧会话收工后，桥接心跳可能尚未满 180 秒；若连续两次确认本地无活进程且 LS 明确无运行中会话，直接拉起
+      runningId = await hasRunningWorkerConversation(onDuty);
+      checkedRunning = true;
+      if (runningId === false) {
+        consecutiveNoWorkerTicks += 1;
+        if (ONCE || consecutiveNoWorkerTicks >= NO_WORKER_CONFIRM_TICKS) {
+          triggerReason = 'no-live-worker-process';
+        }
+      } else {
+        consecutiveNoWorkerTicks = 0;
+        if (ONCE && runningId) log('worker-already-running', { persona: onDuty, conversationId: runningId });
+      }
     }
-    triggerReason = workerMissingOrStale ? 'worker-stale-or-rotated' : 'pending-queue-no-worker';
   }
 
   if (!triggerReason) {
@@ -464,8 +491,9 @@ async function tick() {
   }
 
   // 即使刚切换，也再查一次避免同人格已有正在跑的新会话
-  const existingRunning = await hasRunningWorkerConversation(onDuty);
+  const existingRunning = checkedRunning ? runningId : await hasRunningWorkerConversation(onDuty);
   if (existingRunning) {
+    consecutiveNoWorkerTicks = 0;
     log('skip-spawn-running-exists', { persona: onDuty, conversationId: existingRunning, triggerReason });
     state.lastDutyTransport = dutyTransport;
     state.lastOnDuty = onDuty;
@@ -475,6 +503,7 @@ async function tick() {
 
   const spawned = await spawnFreshConversation(onDuty, triggerReason);
   if (spawned.ok) {
+    consecutiveNoWorkerTicks = 0;
     log('spawned-fresh-conversation', {
       persona: onDuty,
       triggerReason,

@@ -1057,6 +1057,15 @@ function agySweepTick() {
   try {
     for (const item of agyTransport.sweep()) {
       if (item.requeued) {
+        // ① 防"连坐"（契约 §10 · AGY 侧 2026-12-13）：租约到期时如果**已经有新的 worker
+        // 在等这个 persona 的活**，说明大概率是 Antigravity 崩溃重启（旧会话留下孤儿回合），
+        // 这时 requeue 已经把回合派给它了 ⇒ 别再同一刻丢弃 + 降级，让它先接一次。
+        // 代价：真·卡死的最坏哑火从 5 分钟变 10 分钟（第二次超时 attempts 到 2 才降级）。
+        // 不清 busy / 不 release：这条回合正被新 worker 接走，不能让新唤醒插进来。
+        if (item.hasWaiter && Number(item.attempts) <= 1) {
+          log(`[agy] 租约超时，但已有新的 worker 在等活 ⇒ 不丢不降级，交给它接盘（${item.turnId}，attempts=${item.attempts}）`);
+          continue;
+        }
         // ⚠️ 2026-11-27 改：**首次租约超时就不再干等**。
         // 实测（凌晨无 VPN）：worker 正常轮询、认领了回合，然后**卡住 4 分钟一点动静都没有**
         // （既不 requeue 也不 error —— 因为它连不上自己的模型，agent 直接僵住）。

@@ -11,7 +11,7 @@
 > （2026-10-05 实例：`src/bridge.js` 总行 14,108 / 非空行 13,693，差 415 行空行）。
 > **要在文档里写行数，就引用这里，别手抄**；二进制文件与生成物自己（本文件）不列行数（显示 `—`）。
 
-统计：共 **372** 个被跟踪文件（其中 370 个文本文件、合计 **81,902** 行） —— 文件自带说明 **348**、人工补写 **23**、待补 **1**。
+统计：共 **372** 个被跟踪文件（其中 370 个文本文件、合计 **82,003** 行） —— 文件自带说明 **348**、人工补写 **23**、待补 **1**。
 
 ## （仓库根）
 
@@ -53,7 +53,7 @@
 | 文件 | 行数 | 作用 | 来源 |
 | --- | ---: | --- | --- |
 | [`sidecar.json`](../agy-plugin/sidecars/agy-duty-watcher/sidecar.json) | 15 | 监听本地 D:\dsh\qq-bridge 的 dutyTransport；每次切到 AGY（01:00 换班或手动切班）或值守会话满轮下班时，自动在 geminiqq 项目下开启一个全新干净会话（默认 Gemini 4 Hydrogen Medium），并顺手清理 geminiqq 下超过 2 天的闲置旧会话。 | 文件自带（JSON 字段） |
-| [`watcher.mjs`](../agy-plugin/sidecars/agy-duty-watcher/watcher.mjs) | 516 | watcher.mjs —— Antigravity Plugin Sidecar：监听 qq-bridge 的 AGY 值班切换并在 geminiqq 自动开新会话 | 文件自带 |
+| [`watcher.mjs`](../agy-plugin/sidecars/agy-duty-watcher/watcher.mjs) | 545 | watcher.mjs —— Antigravity Plugin Sidecar：监听 qq-bridge 的 AGY 值班切换并在 geminiqq 自动开新会话 | 文件自带 |
 
 ## agy-plugin/skills/qq-bot-operator
 
@@ -73,7 +73,7 @@
 | --- | ---: | --- | --- |
 | [`群公告-新版草稿.md`](../docs/群公告-新版草稿.md) | 51 | 群公告（bot 第一人称版） | 文件自带（标题） |
 | [`AFFINITY.md`](../docs/AFFINITY.md) | 149 | 好感度（关系）系统设计 —— 阶段 1 | 文件自带（标题） |
-| [`AGY_CONTRACT.md`](../docs/AGY_CONTRACT.md) | 484 | AGY 传输层契约（bridge ↔ worker） | 文件自带（标题） |
+| [`AGY_CONTRACT.md`](../docs/AGY_CONTRACT.md) | 486 | AGY 传输层契约（bridge ↔ worker） | 文件自带（标题） |
 | [`AGY_FEATURE_GAPS.md`](../docs/AGY_FEATURE_GAPS.md) | 222 | AGY 侧能力缺口矩阵（2026-11-25） | 文件自带（标题） |
 | [`AGY_HANDOFF.md`](../docs/AGY_HANDOFF.md) | 330 | AGY 交接（给新会话的 agent） | 文件自带（标题） |
 | [`AGY_SIDE_TASKS.md`](../docs/AGY_SIDE_TASKS.md) | 246 | AGY 侧待办（给 Antigravity 里的 agent） | 文件自带（标题） |
@@ -177,9 +177,9 @@
 | [`affinity-file-admin.mjs`](../scripts/affinity-file-admin.mjs) | 105 | 离线改好感度：直接改 state/social-v2.json（桥接没开时用；开着会被内存覆盖，请停桥上用或改用 HTTP 接口） | 文件自带 |
 | [`affinity-report.mjs`](../scripts/affinity-report.mjs) | 79 | 群友好感度报表（只读）：从运行中的桥接拉当前分数，附今日变动与最近原因。 | 文件自带 |
 | [`agy-api.mjs`](../scripts/agy-api.mjs) | 1,012 | agy-api.mjs —— AGY worker 通用桥接 API CLI（补齐 docs/AGY_FEATURE_GAPS.md 全部 🟡 能力与原生看图） | 文件自带 |
-| [`agy-lib.mjs`](../scripts/agy-lib.mjs) | 617 | agy-lib.mjs —— AGY worker 共享工具（认证、HTTP 超时、断线重连、日志脱敏、CLI 参数解析） | 文件自带 |
+| [`agy-lib.mjs`](../scripts/agy-lib.mjs) | 618 | agy-lib.mjs —— AGY worker 共享工具（认证、HTTP 超时、断线重连、日志脱敏、CLI 参数解析） | 文件自带 |
 | [`agy-reply-and-wait.mjs`](../scripts/agy-reply-and-wait.mjs) | 333 | agy-reply-and-wait.mjs —— 把 agent 写好的回复送回桥接，并可选顺手领下一个回合 | 文件自带 |
-| [`agy-self-test.mjs`](../scripts/agy-self-test.mjs) | 864 | agy-self-test.mjs —— AGY worker CLI 端到端契约自检（零外部依赖，不修改 config.json 或线上队列） | 文件自带 |
+| [`agy-self-test.mjs`](../scripts/agy-self-test.mjs) | 865 | agy-self-test.mjs —— AGY worker CLI 端到端契约自检（零外部依赖，不修改 config.json 或线上队列） | 文件自带 |
 | [`agy-status.mjs`](../scripts/agy-status.mjs) | 64 | agy-status.mjs —— 查询桥接 AGY 传输层健康状态（GET /api/agy/status，10 秒硬超时） | 文件自带 |
 | [`agy-tools.mjs`](../scripts/agy-tools.mjs) | 62 | agy-tools.mjs —— AGY worker 用的"工具"命令（替代 MCP 工具） | 文件自带 |
 | [`agy-touch.mjs`](../scripts/agy-touch.mjs) | 64 | agy-touch.mjs —— 续租正在处理的回合（POST /api/agy/touch） | 文件自带 |
@@ -308,7 +308,7 @@
 | [`test-agent-preset-patches.mjs`](../scripts/test-agent-preset-patches.mjs) | 123 | 钉住 DSH 0.1.7 preset 装配的「防漂移」契约（纯离线，不需要 DSH 在跑）： | 文件自带 |
 | [`test-agy-prompt.mjs`](../scripts/test-agy-prompt.mjs) | 190 | AGY prompt 组装层的离线回归 | 文件自带 |
 | [`test-agy-slim-prompt.mjs`](../scripts/test-agy-slim-prompt.mjs) | 102 | AGY 精简 prompt 的离线回归（契约 §10 · AGY 侧 2026-12-09 请求） | 文件自带 |
-| [`test-agy-transport.mjs`](../scripts/test-agy-transport.mjs) | 296 | AGY 传输层的离线回归：队列、长轮询、租约、重排上限、persona 分区、丢弃 | 文件自带 |
+| [`test-agy-transport.mjs`](../scripts/test-agy-transport.mjs) | 349 | AGY 传输层的离线回归：队列、长轮询、租约、重排上限、persona 分区、丢弃 | 文件自带 |
 | [`test-arknights-command.mjs`](../scripts/test-arknights-command.mjs) | 51 | arknights-command 纯函数回归（触发命令判定 + 状态描述）：不联网、不碰 MAA/QQ。 | 文件自带 |
 | [`test-arknights-daily.mjs`](../scripts/test-arknights-daily.mjs) | 301 | arknights-daily 执行器的离线回归：不联网、不起 MAA、不杀进程（全部注入假实现）。 | 文件自带 |
 | [`test-audit-bridge.mjs`](../scripts/test-audit-bridge.mjs) | 440 | test-audit 子模块：桥接行为审计（跑在 audit-bridge-harness 的虚拟网关上） | 人工补写 |
@@ -430,7 +430,7 @@
 | [`affinity.js`](../src/affinity.js) | 329 | affinity.js — 群友好感度（关系）引擎：**纯函数**，不依赖桥接内存，方便单测。 | 文件自带 |
 | [`agy-prompt.js`](../src/agy-prompt.js) | 131 | AGY prompt 的组装片段（纯函数，离线可测） | 文件自带 |
 | [`agy-slim-prompt.js`](../src/agy-slim-prompt.js) | 100 | AGY 路线的**精简**组装片段（纯函数，离线可测） | 文件自带 |
-| [`agy-transport.js`](../src/agy-transport.js) | 317 | AGY 传输层：唤醒队列 + 租约 + 重排（纯逻辑，不碰 bridge.js 内部） | 文件自带 |
+| [`agy-transport.js`](../src/agy-transport.js) | 323 | AGY 传输层：唤醒队列 + 租约 + 重排（纯逻辑，不碰 bridge.js 内部） | 文件自带 |
 | [`ark-image.mjs`](../src/ark-image.mjs) | 140 | 火山方舟 **Agent Plan**（视觉模型）生图后端。 | 文件自带 |
 | [`arknights-command.js`](../src/arknights-command.js) | 82 | 明日方舟日活：**触发命令的判定**（纯函数，可离线测试）。 | 文件自带 |
 | [`bili-auth.js`](../src/bili-auth.js) | 316 | B 站登录态管理：① cookie jar 滑动续期 ② 失效时扫码续期（给桥接用） | 文件自带 |
@@ -438,7 +438,7 @@
 | [`bili-direct.js`](../src/bili-direct.js) | 198 | B 站专用通道：**DoH 拿真实 IP → 直连**（绕过 mihomo 的 fake-ip / 代理路由） | 文件自带 |
 | [`bili-subtitle.js`](../src/bili-subtitle.js) | 286 | B 站字幕：抓取 → 清洗 → 分层压缩（长字幕适配）→ 缓存 + 按时间分页 | 文件自带 |
 | [`birthday.js`](../src/birthday.js) | 156 | 生日祝贺：判定"今天谁过生日" → 到点唤醒一次模型，由它写祝福并用自己的声音说一句日语。 | 文件自带 |
-| [`bridge.js`](../src/bridge.js) | 16,223 | QQ ↔ DeepSeek Harness 桥接主程序。 | 文件自带 |
+| [`bridge.js`](../src/bridge.js) | 16,232 | QQ ↔ DeepSeek Harness 桥接主程序。 | 文件自带 |
 | [`card-link.js`](../src/card-link.js) | 231 | QQ 分享卡片 / 小程序卡片 → 抽出「来源 + 标题 + 链接」的可读文本。 | 文件自带 |
 | [`dsh-client.js`](../src/dsh-client.js) | 918 | Node 环境的 DSH Web API 客户端。 | 文件自带 |
 | [`dsh-word-guard.js`](../src/dsh-word-guard.js) | 106 | DSH 模型违禁词过滤器：拦截会触发 DSH 会话不可逆崩溃的特定独立英文词。 | 文件自带 |

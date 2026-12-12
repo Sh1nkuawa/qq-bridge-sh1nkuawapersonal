@@ -180,6 +180,7 @@ export function appendWorkerLog({
   const cleanExtra = sanitizeValue(extra, secretToken);
   const entry = {
     at: Date.now(),
+    pid: process.pid,
     workerId: String(workerId ?? ''),
     persona: String(persona ?? ''),
     event: String(event ?? 'info'),
