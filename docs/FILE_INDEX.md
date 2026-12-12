@@ -11,7 +11,7 @@
 > （2026-10-05 实例：`src/bridge.js` 总行 14,108 / 非空行 13,693，差 415 行空行）。
 > **要在文档里写行数，就引用这里，别手抄**；二进制文件与生成物自己（本文件）不列行数（显示 `—`）。
 
-统计：共 **370** 个被跟踪文件（其中 368 个文本文件、合计 **81,734** 行） —— 文件自带说明 **346**、人工补写 **23**、待补 **1**。
+统计：共 **372** 个被跟踪文件（其中 370 个文本文件、合计 **81,902** 行） —— 文件自带说明 **348**、人工补写 **23**、待补 **1**。
 
 ## （仓库根）
 
@@ -73,9 +73,9 @@
 | --- | ---: | --- | --- |
 | [`群公告-新版草稿.md`](../docs/群公告-新版草稿.md) | 51 | 群公告（bot 第一人称版） | 文件自带（标题） |
 | [`AFFINITY.md`](../docs/AFFINITY.md) | 149 | 好感度（关系）系统设计 —— 阶段 1 | 文件自带（标题） |
-| [`AGY_CONTRACT.md`](../docs/AGY_CONTRACT.md) | 483 | AGY 传输层契约（bridge ↔ worker） | 文件自带（标题） |
+| [`AGY_CONTRACT.md`](../docs/AGY_CONTRACT.md) | 484 | AGY 传输层契约（bridge ↔ worker） | 文件自带（标题） |
 | [`AGY_FEATURE_GAPS.md`](../docs/AGY_FEATURE_GAPS.md) | 222 | AGY 侧能力缺口矩阵（2026-11-25） | 文件自带（标题） |
-| [`AGY_HANDOFF.md`](../docs/AGY_HANDOFF.md) | 324 | AGY 交接（给新会话的 agent） | 文件自带（标题） |
+| [`AGY_HANDOFF.md`](../docs/AGY_HANDOFF.md) | 330 | AGY 交接（给新会话的 agent） | 文件自带（标题） |
 | [`AGY_SIDE_TASKS.md`](../docs/AGY_SIDE_TASKS.md) | 246 | AGY 侧待办（给 Antigravity 里的 agent） | 文件自带（标题） |
 | [`AGY_WORKER_TASK.md`](../docs/AGY_WORKER_TASK.md) | 113 | AGY worker 任务包（交给 Antigravity 那边的 agent） | 文件自带（标题） |
 | [`FEED.md`](../docs/FEED.md) | 137 | 投喂（赞助）功能设计 | 文件自带（标题） |
@@ -348,6 +348,7 @@
 | [`test-impersonator-guard.mjs`](../scripts/test-impersonator-guard.mjs) | 91 | 冒名守卫的离线回归：只认"像 bot 名"的组合、正确生成新名片、护栏齐全 | 文件自带 |
 | [`test-link-bilibili.mjs`](../scripts/test-link-bilibili.mjs) | 100 | B 站元信息摘要的离线回归（纯函数 + 不触网的早退路径）。 | 文件自带 |
 | [`test-link-window.mjs`](../scripts/test-link-window.mjs) | 42 | 链接窗口必须读 v2 存储 —— 事故回归 | 文件自带 |
+| [`test-local-image.mjs`](../scripts/test-local-image.mjs) | 86 | 本地图片安全校验的离线回归（POST /api/agy/send-image 的前置闸门） | 文件自带 |
 | [`test-mcp-agent-token.mjs`](../scripts/test-mcp-agent-token.mjs) | 74 | 回归：MCP 里每个「智能体调用」都必须带 x-agent-token 头。 | 文件自带 |
 | [`test-mcp-exec.mjs`](../scripts/test-mcp-exec.mjs) | 48 | 测试 @snowluma/mcp 的 write 模式：模拟 DSH MCP 客户端完整握手 | 文件自带 |
 | [`test-mcp-host.mjs`](../scripts/test-mcp-host.mjs) | 23 | 测试桥接自带的 snowluma-host MCP server（status/start/stop） | 文件自带 |
@@ -448,6 +449,7 @@
 | [`image-failure-text.mjs`](../src/image-failure-text.mjs) | 58 | 生图失败时**给群友看的文案**：如实区分「首选后端」和「回落后端」各自的失败原因。 | 文件自带 |
 | [`impersonator-guard.js`](../src/impersonator-guard.js) | 88 | 冒名守卫：群友把昵称/群名片改成"像 bot 的名字"时，自动给他改成「冒名·X」。 | 文件自带 |
 | [`link-bilibili.js`](../src/link-bilibili.js) | 208 | B 站链接 → 结构化短摘要（免登录官方接口）。 | 文件自带 |
+| [`local-image.js`](../src/local-image.js) | 75 | 本地图片的**安全校验**（纯函数，离线可测） | 文件自带 |
 | [`mcp-host-server.js`](../src/mcp-host-server.js) | 93 | SnowLuma 网关状态查询 MCP server（stdio）。 | 文件自带 |
 | [`mcp-qq-wait.js`](../src/mcp-qq-wait.js) | 106 | mcp-qq-wait.js — **只**暴露 qq_wait_for_messages 的独立 MCP stdio 服务。 | 文件自带 |
 | [`mcp-snowluma-safe.js`](../src/mcp-snowluma-safe.js) | 1,728 | 安全版 QQ MCP server（stdio）。由 DSH 的 MCP 客户端 spawn。 | 文件自带 |
