@@ -74,20 +74,18 @@ export const inject = ['tools']
 const LOCAL_EXECUTION_TOOLS = [
   // shell / 进程
   'pwsh', 'bash',
-  // 文件读写
-  'read', 'read_image', 'write', 'edit', 'str_replace_editor',
+  // 文件读写（0.3.0 起 write/edit 变体合并为 apply_patch）
+  'read', 'read_image', 'write', 'edit', 'apply_patch', 'str_replace_editor',
   // 文件检索
   'glob', 'grep',
   // 自带运行时（Python/Node/pnpm 的绝对路径）⇒ 等于把"跑代码"递给模型
   'load_workspace_dependencies',
   // 派生 agent 与编排（都能间接拿到 shell）
   'subagent', 'subagent_fork', 'list_subagent_models',
-  'send_message', 'interrupt_agent', 'list_agents',
+  'send_message', 'interrupt_agent', 'list_agents', 'wait_agent', 'session_send_message',
   'workflow', 'ralph',
-  // 插件/cordis 运行期检查：能读宿主状态（0.1.7 起只有这两个名字）
-  'cordis_inspect_list', 'cordis_inspect_query',
-  // 本机文件 + 进程：plugin-guard 会改写配置并 spawn pnpm
-  'dsh_snapshot', 'dsh_rollback', 'incident_resolved',
+  // 插件/cordis 运行期检查：能读宿主状态（0.3.0 合并成 cordis_inspect）
+  'cordis_inspect',
   // 会话/交付/任务面
   // 注意：`todo_write` 与 `ask_user_question` **故意不在**此名单——它们是下面
   // SAFE_EXACT 允许的无害模型侧工具，两边不能自相矛盾。
@@ -95,19 +93,24 @@ const LOCAL_EXECUTION_TOOLS = [
   'get_goal', 'create_goal', 'update_goal',
   // 已装但当前未进 bundles 的插件（一旦加回就是新口子）
   'dev_mode_set', 'dev_mode_status', 'dev_mode_subagent',
-  // DSH 0.2.0-rc.2: checked against actual shipped registrations and patches.
-  'spawn_teammate', 'wait_agent',
+  // DSH 0.2.0-rc.2 对账
   'team_task_create', 'team_task_get', 'team_task_list', 'team_task_update',
-  'schedule_create', 'schedule_list', 'schedule_update', 'schedule_delete',
+  'schedule_create', 'schedule_list', 'schedule_view', 'schedule_edit',
   'exit_plan_mode', 'web_search', 'web_fetch',
-  // DSH 0.2.1-rc.2: exact registrations from the installed target packages.
-  // Replaces the removed subagent_codex/subagent_claude_code registrations.
-  'create_worktree', 'working_directory',
+  // DSH 0.2.1-rc.2 对账（0.3.0 里 create_worktree/working_directory 已换名）
+  'enter_worktree', 'exit_worktree',
   'terminal_open', 'terminal_read', 'terminal_send',
   'terminal_signal', 'terminal_close', 'terminal_list',
+  'user_terminal_list', 'user_terminal_read',
   'session_search', 'session_trace',
   'session_event_read', 'session_event_search', 'session_event_trace',
-  // Installed profile plugins register global tools outside the QQ MCPs too.
+  // 时间线（读/回放会话历史）
+  'timeline_tree', 'timeline_tasks', 'timeline_pull', 'timeline_read', 'timeline_reply',
+  // 文档工具（读写本地文档）
+  'document_render', 'document_convert', 'document_recalculate',
+  // 宿主切换（list_host / change_host 能换 profile 的宿主）
+  'list_host', 'change_host',
+  // 已装 profile 插件注册的全局工具
   'sidebar_open', 'learn_meme', 'send_meme',
 ]
 

@@ -248,6 +248,15 @@ AGY 侧在 `docs/AGY_CONTRACT.md` §10 登记了三条，桥接侧全部落地�
     `persona-on-dsh`，他们的值守会话就"收工下班"了。**这是设计行为**（不是随机切换），
     日志特征：`租约超时…⇒ 判定 worker 卡住` + `丢了回合（lease-expired）⇒ 降级 10 分钟`。
     排查顺序：看 `state/agy-worker.log` 里该 turnId 有没有 `complete`；没有再去看 AGY 那边的对话。
+15. **DSH 0.3.0-rc.2 已对齐；AGY 侧不用动**（2026-12-14）
+    - 0.3.0 新增的 18 个 host 工具已全部进 QQ 守卫的 restrict 名单（避免留在仿真会话 schema）
+      —— 以后 DSH 再升级，先跑 `node scripts/test-preset-local-tools.mjs`。
+    - 模型目录：`session/modelCatalog` / `session/models` 已 404，改走 `models/catalog`（形状不变，
+      `fetchModelCatalog()` 已做「新→旧」回落，桥接的思考强度档位恢复从 DSH 实取）。
+    - 活体验证过 `events.mux` / `session/follow` / `session/prompt` / `selectModel` / 设置读写；
+      **注意一个竞态**：follow 刚建立就 prompt 时，`turn/start` 可能只出现在 `session/snapshot.records` 里
+      （靠 `rebuildInFlightCollector` 兜住）。改事件通道时别把这个快照重放删了。
+    - 判定：AGY 与 DSH 协议/工具面无关，本轮**无 AGY 侧改动**。
 13. **B 站元信息会因"带浏览器 UA 却没带 cookie"被风控（HTTP 412）** ✗ —— 2026-11-26 16:39 起
     `[link] B 站元信息预取失败` 刷屏、prompt 里只剩"元信息没读到"，群里和 AGY 都拿不到视频信息。
     实测对照（同一接口、连续 3 轮，稳定复现）：

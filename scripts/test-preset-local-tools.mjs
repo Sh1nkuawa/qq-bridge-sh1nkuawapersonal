@@ -52,17 +52,27 @@ const CLOSED_AGENT_PRESETS = ['qsh-closed'];
  */
 const LOCAL_EXECUTION_TOOLS = [
   'pwsh', 'bash',
-  'read', 'read_image', 'write', 'edit', 'str_replace_editor',
+  'read', 'read_image', 'write', 'edit', 'apply_patch', 'str_replace_editor',
   'glob', 'grep',
   'load_workspace_dependencies',
   'subagent', 'subagent_fork', 'list_subagent_models',
-  'send_message', 'interrupt_agent', 'list_agents',
+  'send_message', 'interrupt_agent', 'list_agents', 'wait_agent', 'session_send_message',
   'workflow', 'ralph',
-  'cordis_inspect_list', 'cordis_inspect_query',
-  'dsh_snapshot', 'dsh_rollback', 'incident_resolved',
+  'cordis_inspect',
   'job_list', 'job_output', 'job_kill', 'skill', 'present',
   'get_goal', 'create_goal', 'update_goal',
   'dev_mode_set', 'dev_mode_status', 'dev_mode_subagent',
+  'team_task_create', 'team_task_get', 'team_task_list', 'team_task_update',
+  'schedule_create', 'schedule_list', 'schedule_view', 'schedule_edit',
+  'exit_plan_mode', 'web_search', 'web_fetch',
+  'enter_worktree', 'exit_worktree',
+  'terminal_open', 'terminal_read', 'terminal_send', 'terminal_signal', 'terminal_close', 'terminal_list',
+  'user_terminal_list', 'user_terminal_read',
+  'session_search', 'session_trace', 'session_event_read', 'session_event_search', 'session_event_trace',
+  'timeline_tree', 'timeline_tasks', 'timeline_pull', 'timeline_read', 'timeline_reply',
+  'document_render', 'document_convert', 'document_recalculate',
+  'list_host', 'change_host',
+  'sidebar_open', 'learn_meme', 'send_meme',
 ];
 
 /**

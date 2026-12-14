@@ -3771,14 +3771,23 @@ async function main() {
   // 这里直接用桥接自己覆写的 callUnary（它本来就是为「不依赖旧版客户端域方法」而存在的），
   // 并保留一次 `session/models` 回落以兼容更老的 DSH。
   const modelCatalogErrorLogged = new Set();
+  // DSH 0.3.0-rc.2：`session/modelCatalog` 与 `session/models` 两个 RPC 都下线（404），
+  // 模型目录改到 `models/catalog`（返回形状没变：groups[].models[].reasoning.efforts）。
+  // 升级口径见 docs/upgrade-guide/v0.2.3-alpha.3/models-remote。
+  // 运行时按「新 → 旧」回落，兼容 0.2.x 与 0.3.x。
   async function fetchModelCatalog() {
-    try {
-      return await api.callUnary('session.modelCatalog', {});
-    } catch (error) {
-      const message = String(error?.message ?? error);
-      if (!/not.?found|unknown|unsupported|404|invalid server-response/i.test(message)) throw error;
-      return api.callUnary('session.models', {});
+    const candidates = ['models/catalog', 'session.modelCatalog', 'session.models'];
+    let lastError = null;
+    for (const method of candidates) {
+      try {
+        return await api.callUnary(method, {});
+      } catch (error) {
+        lastError = error;
+        const message = String(error?.message ?? error);
+        if (!/not.?found|unknown|unsupported|404|invalid server-response/i.test(message)) throw error;
+      }
     }
+    throw lastError ?? new Error('model catalog unavailable');
   }
   const collectors = new Map(); // sessionId -> turn collector
   const sendToolSucceededSessions = new Set(); // sessionId：当前 turn 内 MCP 发送类工具至少成功一次
