@@ -28,9 +28,11 @@
 D:\dsh/                       ← 工作区根（不是仓库根）
 ├── qq-bridge/                ← 本仓库：QQ ↔ DSH 桥接
 ├── snowluma/                 ← OneBot 网关本体（第三方；按账号配置 config/onebot_<QQ>.json）
-├── tools/                    ← 外部启动器：桌面「启动Bot」的 start-bot.bat、卡图机器人等
-└── qq-bridge-backup-*/       ← 升级/改动前的备份（config.json / state/ / 仓库 bundle）
+└── tools/                    ← 外部启动器：桌面「启动Bot」的 start-bot.bat、卡图机器人等
 ```
+
+> 升级备份按需生成：`scripts/backup-before-upgrade.ps1` 会在工作区根创建 `qq-bridge-backup-<时间戳>/`
+> （2026-12-14 已清掉 12 月之前的旧备份；当前根目录没有这类目录，需要时再跑脚本生成）。
 
 > ⚠️ 上面**只列与本仓库相关的项，不是工作区全貌**：工作区根另有 40+ 项与本项目无关的目录与文件
 > （游戏、模拟器、聊天记录、一堆实验脚本与文档），本节不罗列。

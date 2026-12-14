@@ -72,7 +72,7 @@ const LOCAL_EXECUTION_TOOLS = [
   'timeline_tree', 'timeline_tasks', 'timeline_pull', 'timeline_read', 'timeline_reply',
   'document_render', 'document_convert', 'document_recalculate',
   'list_host', 'change_host',
-  'sidebar_open', 'learn_meme', 'send_meme',
+  'sidebar_open', 'learn_meme', 'send_meme', 'meme_list', 'meme_update',
 ];
 
 /**

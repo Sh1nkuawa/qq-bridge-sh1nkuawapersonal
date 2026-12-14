@@ -11,7 +11,7 @@
 > （2026-10-05 实例：`src/bridge.js` 总行 14,108 / 非空行 13,693，差 415 行空行）。
 > **要在文档里写行数，就引用这里，别手抄**；二进制文件与生成物自己（本文件）不列行数（显示 `—`）。
 
-统计：共 **372** 个被跟踪文件（其中 370 个文本文件、合计 **82,064** 行） —— 文件自带说明 **348**、人工补写 **23**、待补 **1**。
+统计：共 **372** 个被跟踪文件（其中 370 个文本文件、合计 **82,069** 行） —— 文件自带说明 **348**、人工补写 **23**、待补 **1**。
 
 ## （仓库根）
 
@@ -30,7 +30,7 @@
 | [`README.en.md`](../README.en.md) | 151 | QQ ↔ DeepSeek Harness Bridge (qq-bridge) | 文件自带（标题） |
 | [`README.md`](../README.md) | 284 | QQ ↔ DeepSeek Harness 桥接 | 文件自带（标题） |
 | [`restart.bat`](../restart.bat) | 26 | 先杀旧守护窗口与旧桥接（按锁文件 PID + 命令行兜底），确认退出后再拉起守护窗口 | 人工补写 |
-| [`RULES.md`](../RULES.md) | 163 | QQ 桥接权限与安全规则（RULES） | 文件自带（标题） |
+| [`RULES.md`](../RULES.md) | 164 | QQ 桥接权限与安全规则（RULES） | 文件自带（标题） |
 | [`start.bat`](../start.bat) | 19 | 桥接守护启动器：先收紧 state/ 权限，再在 :loop 里跑 bridge.js，退出 5 秒后自动重启 | 人工补写 |
 | [`watchdog.cmd`](../watchdog.cmd) | 24 | 外部看门狗启动器（双击即用；必须住在桥接进程外，见 FOLDER_MAP / INSTALL_NOTES 16.4） | 人工补写 |
 
@@ -80,7 +80,7 @@
 | [`AGY_WORKER_TASK.md`](../docs/AGY_WORKER_TASK.md) | 113 | AGY worker 任务包（交给 Antigravity 那边的 agent） | 文件自带（标题） |
 | [`FEED.md`](../docs/FEED.md) | 137 | 投喂（赞助）功能设计 | 文件自带（标题） |
 | [`FILE_INDEX.md`](../docs/FILE_INDEX.md) | — | 文件索引（FILE_INDEX） | 文件自带（标题） |
-| [`FOLDER_MAP.md`](../docs/FOLDER_MAP.md) | 198 | 仓库目录地图（FOLDER_MAP） | 文件自带（标题） |
+| [`FOLDER_MAP.md`](../docs/FOLDER_MAP.md) | 200 | 仓库目录地图（FOLDER_MAP） | 文件自带（标题） |
 | [`MEMES.md`](../docs/MEMES.md) | 157 | 本地表情包库（memes：接入 dsh-meme 图库） | 文件自带（标题） |
 | [`MODERATION.md`](../docs/MODERATION.md) | 178 | 群管理：禁言 + 群公告 | 文件自带（标题） |
 | [`PROJECT_GUIDE.md`](../docs/PROJECT_GUIDE.md) | 371 | DSH QQ 桥接（qq-bridge）项目说明书 | 文件自带（标题） |
@@ -130,7 +130,7 @@
 | 文件 | 行数 | 作用 | 来源 |
 | --- | ---: | --- | --- |
 | [`package.json`](../plugins/qq-agent-presets/package.json) | 15 | qq-bridge 的 DSH agent preset bundle：把 qq-chat / qq-chat-v2 作为 @deepseek-ai/dsh-agent-preset 行插入（DSH 0.1.7+ 的 preset 机制），并携带两个 preset 共用的 qq-tool-restrict 安全守卫 | 文件自带（JSON 字段） |
-| [`qq-tool-restrict.mjs`](../plugins/qq-agent-presets/qq-tool-restrict.mjs) | 204 | QQ 桥接安全硬边界：只允许 QQ MCP 工具与少量无害模型侧工具。 | 文件自带 |
+| [`qq-tool-restrict.mjs`](../plugins/qq-agent-presets/qq-tool-restrict.mjs) | 206 | QQ 桥接安全硬边界：只允许 QQ MCP 工具与少量无害模型侧工具。 | 文件自带 |
 
 ## plugins/qq-agent-presets/presets
 

@@ -112,6 +112,8 @@ const LOCAL_EXECUTION_TOOLS = [
   'list_host', 'change_host',
   // 已装 profile 插件注册的全局工具
   'sidebar_open', 'learn_meme', 'send_meme',
+  // 2026-12-14 插件更新后新增的 dsh-meme 管理工具（写本地表情库，属于本地副作用）
+  'meme_list', 'meme_update',
 ]
 
 const KNOWN_DANGEROUS_GLOBAL_TOOLS = [
