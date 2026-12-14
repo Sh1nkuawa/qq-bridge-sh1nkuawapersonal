@@ -1287,7 +1287,7 @@ function loadConfig() {
       wake: {
         defaultMode: 'diving',
         preSleepWaitEnabled: true,      // 沉睡前强制观察窗口开关：防止 AI 聊两句就潜水
-        preSleepWaitMs: 300000,          // 默认沉睡前至少等待/观察 5 分钟（后台可调）
+        preSleepWaitMs: 180000,          // 默认沉睡前至少等待/观察 3 分钟（后台可调；2026-12-14 与热聊窗口统一为 3 分钟）
         recommendedDefaultInfinite: true, // 默认下一次唤醒是否无限期（true=永久潜水等条件；false=有限时长）
         sleepMinMs: 60000,
         sleepMaxMs: 0,
@@ -1299,7 +1299,7 @@ function loadConfig() {
         recommendedNameMention: true,
         recommendedQuestion: true,
         recommendedPoke: true,
-        recommendedHint: '如果你要潜水，推荐先调用 qq_wait_for_messages(timeoutMs=300000) 完成一次沉睡前观察：5 分钟内没人说话就可以设置下一次唤醒并沉睡；若期间有人发新消息，先查看 newMessages，判断不需要你参与可直接沉睡，若参与了则下次想睡需再等观察窗口。潜水时长推荐 5~120 分钟，普通消息概率 0.05；@/名字/关键词/提问唤醒建议保持开启。需要等特定某人/某几人时，可额外设置 triggers.speakerIds。',
+        recommendedHint: '如果你要潜水，推荐先调用 qq_wait_for_messages(timeoutMs=180000) 完成一次沉睡前观察：3 分钟内没人说话就可以设置下一次唤醒并沉睡；若期间有人发新消息，先查看 newMessages，判断不需要你参与可直接沉睡，若参与了则下次想睡需再等观察窗口。潜水时长推荐 5~120 分钟，普通消息概率 0.05；@/名字/关键词/提问唤醒建议保持开启。需要等特定某人/某几人时，可额外设置 triggers.speakerIds。',
         batchWindowMs: 8000,
         maxWakePerMinute: 1,
         maxWakePerHour: 12,
@@ -6523,7 +6523,7 @@ async function main() {
           // 如果当前已经是“潜水”唤醒配置，且最近还有对话/刚被唤醒，不允许用 mark_read 直接回到潜水；
           // 必须先等够沉睡前观察窗口，避免“聊两句又去潜水”。
           if (isSleepingConfigV2(st.wakeConfig) && preSleepWaitBlockedV2(st)) {
-            const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 300000);
+            const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 180000);
             const remaining = Math.max(0, preSleepMs - ((st.lastIncomingAt || 0) ? Date.now() - st.lastIncomingAt : 0));
             const remainMin = Math.ceil(remaining / 60000);
             sendJson({
@@ -6659,7 +6659,7 @@ async function main() {
           }
           // 沉睡前强制观察窗口：除非对方明确结束、或已经安静/等待足够时间，否则不允许 AI 聊两句就设置潜水。
           if (isSleepingConfigV2(next) && preSleepWaitBlockedV2(st)) {
-            const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 300000);
+            const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 180000);
             const remaining = Math.max(0, preSleepMs - ((st.lastIncomingAt || 0) ? Date.now() - st.lastIncomingAt : 0));
             const remainMin = Math.ceil(remaining / 60000);
             sendJson({
@@ -8375,7 +8375,7 @@ async function main() {
             sendJson({ ok: false, error: '等待期间会话已重置或权限已变化，请重新读取会话' }, 403);
             return;
           }
-          const preSleepWaitMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 300000);
+          const preSleepWaitMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 180000);
           const preSleepRemainingMs = preSleepWaitBlockedV2(st)
             ? Math.max(0, preSleepWaitMs - ((st.lastIncomingAt || 0) ? Date.now() - st.lastIncomingAt : 0))
             : 0;
@@ -13664,7 +13664,19 @@ async function main() {
         return '';
       }
     })();
-    const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 300000);
+    const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 180000);
+    // 热聊窗口：回复后**留在回合里等**，而不是收尾让桥接重新拉一轮（2026-12-14 owner 定案）。
+    // 以前的做法是"回完就结束回合 + 窗口内普通消息再唤醒" ⇒ 每轮重新注入 ~20KB 提示词，
+    // 一轮 cacheMiss 6~8K token（约 ¥0.04）。改成回合内 wait 待命：窗口重置靠 wait 返回，
+    // 连续 N 分钟没人说话才收尾。窗口时长 = hotChatWindowMs（现在 3 分钟）。
+    const hotChatMsCfg = Number(cfg.socialV2?.wake?.hotChatWindowMs) || 0;
+    const hotChatLine = hotChatMsCfg > 0
+      ? `【热聊待命（优先于"收尾"）】回复完这一轮**先不要结束回合**：马上调用 qq_wait_for_messages(timeoutMs=${hotChatMsCfg}) 待命。`
+        + `\n- 期间有人发新消息（返回 newMessages）⇒ 按需回应，然后**再等一次**（窗口从最后一次有人说话起重新计时）。`
+        + `\n- 只有**连续 ${Math.round(hotChatMsCfg / 60000)} 分钟没人说话**（wait 超时、没有 newMessages、preSleepWaitSatisfied=true）才调用 qq_set_wake_config 收尾并结束本回合。`
+        + `\n- ⚠️ 别在热聊期间提前收尾：提前结束会让桥接重新拉一轮全新会话（更慢更贵）；热聊期内仍可继续用 qq_wait_for_messages 等对方补充。`
+        + `\n- 如果返回 preSleepWaitRemainingMs，就按剩余时间继续等待（别不等完就潜水）。\n\n`
+      : '';
     // [qq-bridge 本地补丁] 「发语音」策略 + 语音库清单（2026-09-29 起 voice.enabled 打开）。
     // 为什么必须每轮注入：语音和表情包不一样，它**没有自然的触发时机** —— 只把用法写在工具
     // 描述里，模型几乎不会想起来用它（实测口头引导不做，它永远只打字）。所以这里照贴纸/表情包
@@ -13931,7 +13943,7 @@ async function main() {
         return line;
       } catch { return ''; }
     })();
-    const base = roleLine + tokenLine + speechLine + voiceOwnLine + moodLine + antiAiLine + proactiveLine + stickerLine + replyLine + memeLine + voiceLine + arknightsLine + adminLine + preSleepLine + statusLine + wakeLine + quotedLine + linkLine + imageJobLine + affinityLine + memoryLine + participationLine + retryLine;
+    const base = roleLine + tokenLine + speechLine + voiceOwnLine + moodLine + antiAiLine + proactiveLine + stickerLine + replyLine + memeLine + voiceLine + arknightsLine + adminLine + preSleepLine + hotChatLine + statusLine + wakeLine + quotedLine + linkLine + imageJobLine + affinityLine + memoryLine + participationLine + retryLine;
     if (reason === 'bootstrap') {
       return `${base}【引导唤醒】你已接入 QQ 会话 ${key}。\n当前是二代仿真模式：你的文本输出不会自动发送到 QQ，所有发言必须通过工具完成。\n请先调用 qq_get_prompt 查看角色、推荐值、可用工具和状态；有待回应的消息先按首回复节奏处理，最后才用 qq_set_wake_config 设置你希望如何被唤醒。`;
     }
@@ -13972,7 +13984,7 @@ async function main() {
     const roleLine = roleState.role ? `【当前角色】${roleState.role}（完整角色卡请调用 qq_get_prompt 查看）\n\n` : '';
     const st = getSocialV2State(key);
     const tokenLine = `【会话令牌】${st.agentToken}（调用二代状态工具时请在参数中带上此令牌）\n\n`;
-    const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 300000);
+    const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 180000);
     return `${roleLine}${tokenLine}【提醒】你还没有完成回合收尾。请调用 qq_set_wake_config 设置下一次唤醒条件（例如继续潜水多久、@/名字/关键词/提问/概率/指定成员等），或者调用 qq_mark_read 表示你看过且决定不接。这是为了防止你忘记收尾后进入“永眠”。注意：设置潜水前先用 qq_wait_for_messages(timeoutMs=${preSleepMs}) 完成沉睡前观察；等待期间有人说话时查看 newMessages，判断不需要你参与即可收尾。`;
   }
 

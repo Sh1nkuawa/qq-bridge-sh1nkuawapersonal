@@ -24,7 +24,7 @@ const POLL_MS = Math.max(3000, Number(process.env.AGY_POLL_MS) || 10000);
 const RESPAWN_COOLDOWN_MS = Math.max(30000, Number(process.env.AGY_RESPAWN_COOLDOWN_MS) || 180000);
 const BRIDGE_RECOVER_GRACE_MS = Math.max(10000, Number(process.env.AGY_BRIDGE_RECOVER_GRACE_MS) || 35000);
 const STARTUP_GRACE_MS = Math.max(0, Number(process.env.AGY_STARTUP_GRACE_MS ?? 15000));
-const NO_WORKER_CONFIRM_TICKS = Math.max(1, Number(process.env.AGY_NO_WORKER_CONFIRM_TICKS) || 2);
+const NO_WORKER_CONFIRM_TICKS = Math.max(1, Number(process.env.AGY_NO_WORKER_CONFIRM_TICKS) || 3);
 const PRUNE_MAX_AGE_HOURS = Number.isFinite(Number(process.env.AGY_PRUNE_MAX_AGE_HOURS))
   ? Math.max(0, Number(process.env.AGY_PRUNE_MAX_AGE_HOURS))
   : 48;
@@ -446,9 +446,14 @@ async function tick() {
   const sinceLastSpawn = now - (state.lastSpawnAt || 0);
   const inStartupGrace = !ONCE && (now - startedAt) < STARTUP_GRACE_MS;
   const queueDepth = Number(st.queue?.[onDuty] ?? 0);
+  const claimedCount = Number(st.claimed ?? 0);
   const workerSeenAt = Number(st.workerSeenByPersona?.[onDuty] ?? st.onDutyWorkerSeenAt ?? 0);
   const workerAgeMs = workerSeenAt > 0 ? now - workerSeenAt : Infinity;
   const workerMissingOrStale = Boolean(st.onDutyStale) || workerAgeMs > 180000;
+  // 若有在途回合（claimed > 0），正常运行时可能正在等 image-generator 等异步子代理（此时无 wait 锁且 LS 呈 IDLE），
+  // 只有当心跳早于本侧车启动时间（AGY 崩溃重启留下的孤儿）或已超 180s 心跳阈值时才允许拉新会话，绝不双开。
+  const preRestartOrphanClaim = claimedCount > 0 && workerSeenAt > 0 && workerSeenAt < startedAt;
+  const canFastRespawn = claimedCount === 0 || preRestartOrphanClaim;
 
   let triggerReason = null;
   let checkedRunning = false;
@@ -460,7 +465,7 @@ async function tick() {
     if (ONCE) log('skip-spawn-recover-grace', { persona: onDuty, remainMs: BRIDGE_RECOVER_GRACE_MS - (now - bridgeRecoveredAt) });
     return;
   } else if (sinceLastSpawn >= RESPAWN_COOLDOWN_MS) {
-    if (workerMissingOrStale || queueDepth > 0) {
+    if (workerMissingOrStale || (queueDepth > 0 && claimedCount === 0)) {
       runningId = await hasRunningWorkerConversation(onDuty);
       checkedRunning = true;
       if (runningId) {
@@ -469,19 +474,21 @@ async function tick() {
         return;
       }
       triggerReason = workerMissingOrStale ? 'worker-stale-or-rotated' : 'pending-queue-no-worker';
-    } else if (!inStartupGrace) {
-      // AGY 崩溃重启或旧会话收工后，桥接心跳可能尚未满 180 秒；若连续两次确认本地无活进程且 LS 明确无运行中会话，直接拉起
+    } else if (!inStartupGrace && canFastRespawn) {
+      // AGY 崩溃重启或旧会话收工后，桥接心跳可能尚未满 180 秒；若连续确认本地无活进程且 LS 明确无运行中会话，直接拉起
       runningId = await hasRunningWorkerConversation(onDuty);
       checkedRunning = true;
       if (runningId === false) {
         consecutiveNoWorkerTicks += 1;
         if (ONCE || consecutiveNoWorkerTicks >= NO_WORKER_CONFIRM_TICKS) {
-          triggerReason = 'no-live-worker-process';
+          triggerReason = preRestartOrphanClaim ? 'restart-orphan-no-worker' : 'no-live-worker-process';
         }
       } else {
         consecutiveNoWorkerTicks = 0;
         if (ONCE && runningId) log('worker-already-running', { persona: onDuty, conversationId: runningId });
       }
+    } else {
+      consecutiveNoWorkerTicks = 0;
     }
   }
 
