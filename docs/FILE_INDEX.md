@@ -11,7 +11,7 @@
 > （2026-10-05 实例：`src/bridge.js` 总行 14,108 / 非空行 13,693，差 415 行空行）。
 > **要在文档里写行数，就引用这里，别手抄**；二进制文件与生成物自己（本文件）不列行数（显示 `—`）。
 
-统计：共 **372** 个被跟踪文件（其中 370 个文本文件、合计 **82,069** 行） —— 文件自带说明 **348**、人工补写 **23**、待补 **1**。
+统计：共 **372** 个被跟踪文件（其中 370 个文本文件、合计 **82,071** 行） —— 文件自带说明 **348**、人工补写 **23**、待补 **1**。
 
 ## （仓库根）
 
@@ -80,11 +80,11 @@
 | [`AGY_WORKER_TASK.md`](../docs/AGY_WORKER_TASK.md) | 113 | AGY worker 任务包（交给 Antigravity 那边的 agent） | 文件自带（标题） |
 | [`FEED.md`](../docs/FEED.md) | 137 | 投喂（赞助）功能设计 | 文件自带（标题） |
 | [`FILE_INDEX.md`](../docs/FILE_INDEX.md) | — | 文件索引（FILE_INDEX） | 文件自带（标题） |
-| [`FOLDER_MAP.md`](../docs/FOLDER_MAP.md) | 200 | 仓库目录地图（FOLDER_MAP） | 文件自带（标题） |
+| [`FOLDER_MAP.md`](../docs/FOLDER_MAP.md) | 201 | 仓库目录地图（FOLDER_MAP） | 文件自带（标题） |
 | [`MEMES.md`](../docs/MEMES.md) | 157 | 本地表情包库（memes：接入 dsh-meme 图库） | 文件自带（标题） |
 | [`MODERATION.md`](../docs/MODERATION.md) | 178 | 群管理：禁言 + 群公告 | 文件自带（标题） |
 | [`PROJECT_GUIDE.md`](../docs/PROJECT_GUIDE.md) | 371 | DSH QQ 桥接（qq-bridge）项目说明书 | 文件自带（标题） |
-| [`README.md`](../docs/README.md) | 94 | 文档索引（docs/README.md） | 文件自带（标题） |
+| [`README.md`](../docs/README.md) | 95 | 文档索引（docs/README.md） | 文件自带（标题） |
 | [`SHARE.md`](../docs/SHARE.md) | 70 | 把这个项目交给朋友用 | 文件自带（标题） |
 
 ## docs/guides
