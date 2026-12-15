@@ -148,6 +148,7 @@ test('MCP validates/forwards read watermarks and wait purposes against an isolat
   });
   let fixture;
   let client;
+  let waitClient;
   try {
     // Descendant modules resolve the project's dependencies; no credentials,
     // live config or user runtime state are copied into this test fixture.
@@ -159,7 +160,7 @@ test('MCP validates/forwards read watermarks and wait purposes against an isolat
     }
     fixture = await fs.mkdtemp(path.join(ROOT, '.tmp-model-view-test-'));
     await fs.mkdir(path.join(fixture, 'src'));
-    await Promise.all(['mcp-snowluma-safe.js', 'mcp-qq-wait.js', 'qq-model-view.js', 'sensitive.js'].map((name) =>
+    await Promise.all(['mcp-snowluma-safe.js', 'mcp-qq-wait.js', 'qq-model-view.js', 'sensitive.js', 'dsh-word-guard.js'].map((name) =>
       fs.copyFile(path.join(ROOT, 'src', name), path.join(fixture, 'src', name))));
     await fs.writeFile(path.join(fixture, 'config.json'), JSON.stringify({ consolePort: api.address().port }));
     const transport = new StdioClientTransport({
@@ -250,24 +251,24 @@ test('MCP validates/forwards read watermarks and wait purposes against an isolat
       assert.equal(requests.length, before, `invalid throughSeq ${value} must not reach the API`);
     }
   } finally {
-    if (waitClient) await waitClient.close();
-    if (client) await client.close();
-    api.closeAllConnections();
-    await new Promise((resolve) => api.close(resolve));
+    // 清理全部 best-effort：不能让清理异常覆盖真正的断言失败
+    try { if (waitClient) await waitClient.close(); } catch {}
+    try { if (client) await client.close(); } catch {}
+    try { api.closeAllConnections(); await new Promise((resolve) => api.close(resolve)); } catch {}
     // 两个 MCP 子进程的 cwd 就在这个临时目录里：Windows 上刚 close 时目录可能还被占着，
     // 直接 rm 会 EBUSY（实测会留下 .tmp-model-view-test-* 残骸）。等一下并允许重试。
     await new Promise((resolve) => setTimeout(resolve, 300));
     if (fixture) {
       const resolved = path.resolve(fixture);
-      assert.equal(path.dirname(resolved), ROOT);
-      assert.ok(path.basename(resolved).startsWith('.tmp-model-view-test-'));
-      await fs.rm(resolved, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      try {
+        if (path.dirname(resolved) === ROOT && path.basename(resolved).startsWith('.tmp-model-view-test-')) {
+          await fs.rm(resolved, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+        }
+      } catch {}
     }
   }
 });
 
-// 说明：这个用例会 spawn 两个 MCP 子进程（主服务 + 独立的等待服务）。全部断言跑完后
-// 主动收尾，避免 Windows 上偶发的句柄残留把整个回归脚本拖住（断言结果已经打印过）。
-after(() => {
-  setImmediate(() => process.exit(process.exitCode ?? 0));
-});
+// 说明：这个用例会 spawn 两个 MCP 子进程（主服务 + 独立的等待服务）。全部断言后由 finally
+// 关闭两个客户端并清理临时目录；**不**再强制 process.exit —— 退出码交给 node:test / 运行器，
+// 避免「最后一个用例失败但脚本仍以 0 退出」掩盖失败。

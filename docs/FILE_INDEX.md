@@ -11,7 +11,7 @@
 > （2026-10-05 实例：`src/bridge.js` 总行 14,108 / 非空行 13,693，差 415 行空行）。
 > **要在文档里写行数，就引用这里，别手抄**；二进制文件与生成物自己（本文件）不列行数（显示 `—`）。
 
-统计：共 **372** 个被跟踪文件（其中 370 个文本文件、合计 **82,071** 行） —— 文件自带说明 **348**、人工补写 **23**、待补 **1**。
+统计：共 **373** 个被跟踪文件（其中 371 个文本文件、合计 **82,590** 行） —— 文件自带说明 **349**、人工补写 **23**、待补 **1**。
 
 ## （仓库根）
 
@@ -21,7 +21,7 @@
 | [`.gitignore`](../.gitignore) | 81 | 忽略清单：config.json / state/ / audio/ / node_modules 等本机数据与依赖 | 人工补写 |
 | [`.npmrc`](../.npmrc) | 1 | npm 行为设置（本仓库用于安装源/缓存相关开关） | 人工补写 |
 | [`群公告.md`](../群公告.md) | 67 | 【小鲸鱼使用说明】持续更新 | 文件自带（正文首句） |
-| [`config.example.json`](../config.example.json) | 560 | 运行配置模板（真实 config.json 不入库）。每一项的语义见 README「配置」一节 | 人工补写 |
+| [`config.example.json`](../config.example.json) | 561 | 运行配置模板（真实 config.json 不入库）。每一项的语义见 README「配置」一节 | 人工补写 |
 | [`INSTALL_NOTES.md`](../INSTALL_NOTES.md) | 2,288 | qq-bridge 安装记录（本机 D:\dsh\qq-bridge） | 文件自带（标题） |
 | [`LICENSE`](../LICENSE) | 149 | MIT 许可证正文 | 人工补写 |
 | [`NOTICE.md`](../NOTICE.md) | 43 | 第三方组件与许可声明（含 SnowLuma EULA 相关的合规说明） | 人工补写 |
@@ -73,9 +73,9 @@
 | --- | ---: | --- | --- |
 | [`群公告-新版草稿.md`](../docs/群公告-新版草稿.md) | 51 | 群公告（bot 第一人称版） | 文件自带（标题） |
 | [`AFFINITY.md`](../docs/AFFINITY.md) | 149 | 好感度（关系）系统设计 —— 阶段 1 | 文件自带（标题） |
-| [`AGY_CONTRACT.md`](../docs/AGY_CONTRACT.md) | 489 | AGY 传输层契约（bridge ↔ worker） | 文件自带（标题） |
+| [`AGY_CONTRACT.md`](../docs/AGY_CONTRACT.md) | 490 | AGY 传输层契约（bridge ↔ worker） | 文件自带（标题） |
 | [`AGY_FEATURE_GAPS.md`](../docs/AGY_FEATURE_GAPS.md) | 222 | AGY 侧能力缺口矩阵（2026-11-25） | 文件自带（标题） |
-| [`AGY_HANDOFF.md`](../docs/AGY_HANDOFF.md) | 346 | AGY 交接（给新会话的 agent） | 文件自带（标题） |
+| [`AGY_HANDOFF.md`](../docs/AGY_HANDOFF.md) | 348 | AGY 交接（给新会话的 agent） | 文件自带（标题） |
 | [`AGY_SIDE_TASKS.md`](../docs/AGY_SIDE_TASKS.md) | 246 | AGY 侧待办（给 Antigravity 里的 agent） | 文件自带（标题） |
 | [`AGY_WORKER_TASK.md`](../docs/AGY_WORKER_TASK.md) | 113 | AGY worker 任务包（交给 Antigravity 那边的 agent） | 文件自带（标题） |
 | [`FEED.md`](../docs/FEED.md) | 137 | 投喂（赞助）功能设计 | 文件自带（标题） |
@@ -84,6 +84,7 @@
 | [`MEMES.md`](../docs/MEMES.md) | 157 | 本地表情包库（memes：接入 dsh-meme 图库） | 文件自带（标题） |
 | [`MODERATION.md`](../docs/MODERATION.md) | 178 | 群管理：禁言 + 群公告 | 文件自带（标题） |
 | [`PROJECT_GUIDE.md`](../docs/PROJECT_GUIDE.md) | 371 | DSH QQ 桥接（qq-bridge）项目说明书 | 文件自带（标题） |
+| [`PROJECT_REVIEW_2026-12-15.md`](../docs/PROJECT_REVIEW_2026-12-15.md) | 313 | QQ Bridge 项目审查与优化建议 | 文件自带（标题） |
 | [`README.md`](../docs/README.md) | 95 | 文档索引（docs/README.md） | 文件自带（标题） |
 | [`SHARE.md`](../docs/SHARE.md) | 70 | 把这个项目交给朋友用 | 文件自带（标题） |
 
@@ -156,7 +157,7 @@
 
 | 文件 | 行数 | 作用 | 来源 |
 | --- | ---: | --- | --- |
-| [`console.html`](../public/console.html) | 5,190 | 桥接自带控制台前端（127.0.0.1:3100）：设置、状态、二代会话面板、语音试发等 | 人工补写 |
+| [`console.html`](../public/console.html) | 5,227 | 桥接自带控制台前端（127.0.0.1:3100）：设置、状态、二代会话面板、语音试发等 | 人工补写 |
 
 ## roles
 
@@ -188,7 +189,7 @@
 | [`archive-dsh-sessions.mjs`](../scripts/archive-dsh-sessions.mjs) | 140 | 归档 DSH 会话：把不再使用的会话目录搬到 ~/.dsh/sessions-archive/ 下（**可逆**，不删任何东西）。 | 文件自带 |
 | [`arknights-daily.mjs`](../scripts/arknights-daily.mjs) | 14 | !/usr/bin/env node | 文件自带 |
 | [`arknights-setup.ps1`](../scripts/arknights-setup.ps1) | 5 | 「明日方舟日活」一次性提权安装 | 文件自带 |
-| [`audit-bridge-harness.mjs`](../scripts/audit-bridge-harness.mjs) | 183 | Execute the real bridge initialization/functions against temporary files and fake peers. | 文件自带 |
+| [`audit-bridge-harness.mjs`](../scripts/audit-bridge-harness.mjs) | 185 | Execute the real bridge initialization/functions against temporary files and fake peers. | 文件自带 |
 | [`backup-before-upgrade.ps1`](../scripts/backup-before-upgrade.ps1) | 57 | 升级前完整备份：仓库运行数据 + preset + DSH 配置 + git bundle | 文件自带 |
 | [`bili-login.mjs`](../scripts/bili-login.mjs) | 75 | !/usr/bin/env node | 文件自带 |
 | [`bili-transcribe.py`](../scripts/bili-transcribe.py) | 214 | !/usr/bin/env python3 | 文件自带 |
@@ -294,7 +295,7 @@
 | [`send-test-card.mjs`](../scripts/send-test-card.mjs) | 33 | 发一张卡图到指定群，验证网关发图链路（用本地文件的 base64，兼容性最好） | 文件自带 |
 | [`send-test-group.mjs`](../scripts/send-test-group.mjs) | 40 | 向指定名称的 QQ 群发送一条测试消息（从桥接侧主动发送，验证 群聊 方向）。 | 文件自带 |
 | [`send-voice.mjs`](../scripts/send-voice.mjs) | 483 | !/usr/bin/env node | 文件自带 |
-| [`set-admin-config.mjs`](../scripts/set-admin-config.mjs) | 88 | 配置群管理：开关干跑、设置干跑截止时间、禁言播报模板、白名单等（离线改，需重启桥接生效）。 | 文件自带 |
+| [`set-admin-config.mjs`](../scripts/set-admin-config.mjs) | 92 | 配置群管理：开关干跑、设置干跑截止时间、禁言播报模板、白名单等（离线改，需重启桥接生效）。 | 文件自带 |
 | [`set-afdian-key.mjs`](../scripts/set-afdian-key.mjs) | 62 | 写入/更新投喂相关配置（config.json 在 .gitignore 里，不入库） | 文件自带 |
 | [`set-onebot-token.mjs`](../scripts/set-onebot-token.mjs) | 52 | 把 SnowLuma 的 OneBot HTTP/WS accessToken 统一设为指定令牌，并同步给两个机器人 | 文件自带 |
 | [`set-tavily-key.mjs`](../scripts/set-tavily-key.mjs) | 26 | 把外部 API 密钥写进 config.json（该文件已在 .gitignore 里，不入库） | 文件自带 |
@@ -360,7 +361,7 @@
 | [`test-meme-routes.mjs`](../scripts/test-meme-routes.mjs) | 80 | 桥接「本地表情包」路由验收（只读/只做校验路径，不会真发消息到 QQ）。 | 文件自带 |
 | [`test-memes.mjs`](../scripts/test-memes.mjs) | 293 | meme-lib 单元测试：纯函数 + 真实图库只读自检。 | 文件自带 |
 | [`test-moderation-dedupe.mjs`](../scripts/test-moderation-dedupe.mjs) | 103 | 2026-10-20 事故回归：同一条消息被重复投递 100 次 ⇒ 刷屏判定数到 50 次 ⇒ 误禁言群友 | 文件自带 |
-| [`test-moderation.mjs`](../scripts/test-moderation.mjs) | 469 | moderation.js 单元测试：检测规则 / 时长阶梯 / 豁免 / 限流 / 公告校验 / 动作白名单。 | 文件自带 |
+| [`test-moderation.mjs`](../scripts/test-moderation.mjs) | 478 | moderation.js 单元测试：检测规则 / 时长阶梯 / 豁免 / 限流 / 公告校验 / 动作白名单。 | 文件自带 |
 | [`test-mood-bridge.mjs`](../scripts/test-mood-bridge.mjs) | 121 | mood-bridge（鱼的心情适配）的离线回归：只改 targetSession、不碰别的、坏文件不覆盖 | 文件自带 |
 | [`test-mood.mjs`](../scripts/test-mood.mjs) | 202 | 自研心情引擎的离线回归：口径正确（心情不许因为被怼而下降）、衰减、记账门槛、注入模式 | 文件自带 |
 | [`test-mute-live.mjs`](../scripts/test-mute-live.mjs) | 50 | 真机禁言验证：对指定 QQ 禁言 N 秒，确认成功后**立即解禁**（默认 60 秒 → 验证完就解开）。 | 文件自带 |
@@ -373,8 +374,8 @@
 | [`test-preset-local-tools.mjs`](../scripts/test-preset-local-tools.mjs) | 270 | 铁律 L7 的注册期断言：仿真会话的 preset **不得包含本地执行能力**。 | 文件自带 |
 | [`test-preset-prompt.mjs`](../scripts/test-preset-prompt.mjs) | 173 | 仿真提示词改写（src/preset-prompt.js）的离线单测。 | 文件自带 |
 | [`test-qq-mode-plugin.mjs`](../scripts/test-qq-mode-plugin.mjs) | 15 | DSH 0.2 obtains settings metadata from Config and never calls register(). | 文件自带 |
-| [`test-qq-model-view.mjs`](../scripts/test-qq-model-view.mjs) | 273 | 端到端用例：确认模型侧看到的 QQ 工具清单/会话视图符合预期（在 npm run test:token 里） | 人工补写 |
-| [`test-qq-preset-contract.mjs`](../scripts/test-qq-preset-contract.mjs) | 197 | reserved2 提示词与插件边界的静态契约；不调用模型，不向 QQ 发送消息。 | 文件自带 |
+| [`test-qq-model-view.mjs`](../scripts/test-qq-model-view.mjs) | 274 | 端到端用例：确认模型侧看到的 QQ 工具清单/会话视图符合预期（在 npm run test:token 里） | 人工补写 |
+| [`test-qq-preset-contract.mjs`](../scripts/test-qq-preset-contract.mjs) | 199 | reserved2 提示词与插件边界的静态契约；不调用模型，不向 QQ 发送消息。 | 文件自带 |
 | [`test-quote-ref.mjs`](../scripts/test-quote-ref.mjs) | 79 | 引用消息"身份证"的离线回归（纯函数 + 源码接线守卫）。 | 文件自带 |
 | [`test-quote-url.mjs`](../scripts/test-quote-url.mjs) | 59 | 引用消息里的链接必须完整 —— 事故现场回归 | 文件自带 |
 | [`test-reply-wait.mjs`](../scripts/test-reply-wait.mjs) | 203 | First-reply quiet-window regressions. Real bridge handlers, fixture peers only. | 文件自带 |
@@ -399,7 +400,7 @@
 | [`test-voice-transcribe.mjs`](../scripts/test-voice-transcribe.mjs) | 172 | voice-transcribe（收到语音 → 转写文本）纯函数 + 假网关回归测试：不依赖 SnowLuma / DSH / QQ。 | 文件自带 |
 | [`test-voice-volume.mjs`](../scripts/test-voice-volume.mjs) | 188 | 音量调节自检： | 文件自带 |
 | [`test-voice.mjs`](../scripts/test-voice.mjs) | 343 | 语音发送自检： | 文件自带 |
-| [`test-wake-backlog.mjs`](../scripts/test-wake-backlog.mjs) | 78 | 积压唤醒的离线回归：过期丢弃 + 只补最新（纯函数）+ bridge 接线守卫。 | 文件自带 |
+| [`test-wake-backlog.mjs`](../scripts/test-wake-backlog.mjs) | 79 | 积压唤醒的离线回归：过期丢弃 + 只补最新（纯函数）+ bridge 接线守卫。 | 文件自带 |
 | [`test-wake-delivered.mjs`](../scripts/test-wake-delivered.mjs) | 57 | "交付给当前回合的积压唤醒没被接住 → 回合结束要重排" 的源码守卫 | 文件自带 |
 | [`test-wake-quota.mjs`](../scripts/test-wake-quota.mjs) | 82 | 唤醒配额/限流的离线回归（2026-11-28 v1.6） | 文件自带 |
 | [`test-watchdog-bridge.mjs`](../scripts/test-watchdog-bridge.mjs) | 247 | watchdog-bridge（外部看门狗）纯函数 + 假探针回归测试：不联网、不杀进程、不启动桥接。 | 文件自带 |
@@ -430,7 +431,7 @@
 | [`affinity.js`](../src/affinity.js) | 329 | affinity.js — 群友好感度（关系）引擎：**纯函数**，不依赖桥接内存，方便单测。 | 文件自带 |
 | [`agy-prompt.js`](../src/agy-prompt.js) | 131 | AGY prompt 的组装片段（纯函数，离线可测） | 文件自带 |
 | [`agy-slim-prompt.js`](../src/agy-slim-prompt.js) | 100 | AGY 路线的**精简**组装片段（纯函数，离线可测） | 文件自带 |
-| [`agy-transport.js`](../src/agy-transport.js) | 323 | AGY 传输层：唤醒队列 + 租约 + 重排（纯逻辑，不碰 bridge.js 内部） | 文件自带 |
+| [`agy-transport.js`](../src/agy-transport.js) | 367 | AGY 传输层：唤醒队列 + 租约 + 重排（纯逻辑，不碰 bridge.js 内部） | 文件自带 |
 | [`ark-image.mjs`](../src/ark-image.mjs) | 140 | 火山方舟 **Agent Plan**（视觉模型）生图后端。 | 文件自带 |
 | [`arknights-command.js`](../src/arknights-command.js) | 82 | 明日方舟日活：**触发命令的判定**（纯函数，可离线测试）。 | 文件自带 |
 | [`bili-auth.js`](../src/bili-auth.js) | 316 | B 站登录态管理：① cookie jar 滑动续期 ② 失效时扫码续期（给桥接用） | 文件自带 |
@@ -438,7 +439,7 @@
 | [`bili-direct.js`](../src/bili-direct.js) | 198 | B 站专用通道：**DoH 拿真实 IP → 直连**（绕过 mihomo 的 fake-ip / 代理路由） | 文件自带 |
 | [`bili-subtitle.js`](../src/bili-subtitle.js) | 286 | B 站字幕：抓取 → 清洗 → 分层压缩（长字幕适配）→ 缓存 + 按时间分页 | 文件自带 |
 | [`birthday.js`](../src/birthday.js) | 156 | 生日祝贺：判定"今天谁过生日" → 到点唤醒一次模型，由它写祝福并用自己的声音说一句日语。 | 文件自带 |
-| [`bridge.js`](../src/bridge.js) | 16,253 | QQ ↔ DeepSeek Harness 桥接主程序。 | 文件自带 |
+| [`bridge.js`](../src/bridge.js) | 16,351 | QQ ↔ DeepSeek Harness 桥接主程序。 | 文件自带 |
 | [`card-link.js`](../src/card-link.js) | 231 | QQ 分享卡片 / 小程序卡片 → 抽出「来源 + 标题 + 链接」的可读文本。 | 文件自带 |
 | [`dsh-client.js`](../src/dsh-client.js) | 918 | Node 环境的 DSH Web API 客户端。 | 文件自带 |
 | [`dsh-word-guard.js`](../src/dsh-word-guard.js) | 106 | DSH 模型违禁词过滤器：拦截会触发 DSH 会话不可逆崩溃的特定独立英文词。 | 文件自带 |
@@ -457,7 +458,7 @@
 | [`md-to-plain.js`](../src/md-to-plain.js) | 110 | 把 agent 的 Markdown 回复转成适合 QQ 发送的纯文本。 | 文件自带 |
 | [`meme-lib.js`](../src/meme-lib.js) | 399 | 本地表情包库（dsh-meme 图库接入）——纯函数 + 只读索引。 | 文件自带 |
 | [`model-prices.js`](../src/model-prices.js) | 290 | DeepSeek 官方价目表与峰谷分时判定（桥接侧自行维护）。 | 文件自带 |
-| [`moderation.js`](../src/moderation.js) | 658 | moderation.js —— 群管理（禁言 / 群公告）的**确定性内核**：纯函数 + 只读文件工具。 | 文件自带 |
+| [`moderation.js`](../src/moderation.js) | 662 | moderation.js —— 群管理（禁言 / 群公告）的**确定性内核**：纯函数 + 只读文件工具。 | 文件自带 |
 | [`mood-bridge.js`](../src/mood-bridge.js) | 73 | 「鱼的心情」(dsh-feiyu-mood) 的本地适配：把它的目标会话跟我们的会话 id 同步。 | 文件自带 |
 | [`mood.js`](../src/mood.js) | 390 | 自研「心情」引擎（2026-10-23）：替代 dsh-feiyu-mood 的判断部分，**保留它的 UI**。 | 文件自带 |
 | [`persona-lines.js`](../src/persona-lines.js) | 68 | persona-lines.js —— 桥接"替机器人说的一句话"（群里播报）的模板池与挑选器。 | 文件自带 |

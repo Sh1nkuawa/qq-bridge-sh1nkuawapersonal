@@ -230,6 +230,7 @@
     "admin": {
       "enabled": true,
       "dryRun": true,
+      "dryRunAutoApply": false,
       "groupIds": [],
       "spam": {
         "enabled": true,
@@ -293,7 +294,7 @@
         "{name} 先闭嘴 {minutes} 分钟，我没空跟你吵",
         "这么说我可不爱听，{name} 去冷静 {minutes} 分钟"
       ],
-      "dryRunUntil": 1790678178213,
+      "dryRunUntil": 0,
       "notifyOwner": true,
       "maxRecords": 500,
       "announcement": {

@@ -387,17 +387,25 @@ ok('批准/拒绝词解析', () => {
 ok('群内禁言提示模板', () => {
   assert.equal(buildMuteNotice(DEFAULT_ADMIN_CFG.announceTemplate, { name: '甲', minutes: 3 }), '@甲 刷屏了，先安静 3 分钟');
 });
-ok('干跑可以定时自动关闭（dryRunUntil）', () => {
-  const base = mergeAdminConfig({ dryRun: true, dryRunUntil: NOW + 3600000 });
+ok('干跑定时自动关闭必须显式开启 dryRunAutoApply（旧期限不能让干跑静默失效）', () => {
+  // 01 回归：只有显式 dryRunAutoApply=true + 期限，才到点自动生效
+  const base = mergeAdminConfig({ dryRun: true, dryRunAutoApply: true, dryRunUntil: NOW + 3600000 });
   assert.equal(isDryRun(base, NOW), true, '到点前是干跑');
-  assert.equal(isDryRun(base, NOW + 3600001), false, '到点后自动生效');
+  assert.equal(isDryRun(base, NOW + 3600001), false, '显式开启且到点后自动生效');
   assert.equal(dryRunRemainingMs(base, NOW), 3600000);
   assert.equal(dryRunRemainingMs(base, NOW + 3600001), 0);
+  // 旧配置里遗留的 dryRunUntil（没开 dryRunAutoApply）→ 一直干跑，绝不能静默变真禁言
+  const legacy = mergeAdminConfig({ dryRun: true, dryRunUntil: NOW - 1 });
+  assert.equal(isDryRun(legacy, NOW), true, '旧期限已过但仍干跑');
+  assert.equal(isDryRun(legacy, NOW + 999999999), true, '永远干跑，直到手动关');
+  assert.equal(dryRunRemainingMs(legacy, NOW), -1);
   const forever = mergeAdminConfig({ dryRun: true, dryRunUntil: 0 });
   assert.equal(isDryRun(forever, NOW + 999999999), true, '没设截止时间就一直干跑');
   assert.equal(dryRunRemainingMs(forever, NOW), -1);
-  const off = mergeAdminConfig({ dryRun: false, dryRunUntil: NOW + 3600000 });
+  const off = mergeAdminConfig({ dryRun: false, dryRunUntil: NOW + 3600000, dryRunAutoApply: true });
   assert.equal(isDryRun(off, NOW), false, '手动关掉就是生效，不看截止时间');
+  // 模板：新装默认长期干跑
+  assert.equal(fs.readFileSync(path.join(ROOT, 'config.example.json'), 'utf8').includes('"dryRunUntil": 0'), true, '模板 dryRunUntil 应为 0');
 });
 ok('按人设抽禁言播报（不骂人、带名字和分钟数）', () => {
   const c = mergeAdminConfig();
@@ -455,12 +463,13 @@ console.log('源码扫描：禁止动作不能出现在桥接/工具层');
   // 2026-09-30 事故：干跑到期通知只用**内存**旗标去重，桥接一重启就忘 → 两天给 owner 发了 14 次
   ok('干跑到期通知按"已通知的截止时间"去重，且落盘（重启不再重发）', () => {
     const until = 1790678178213;
-    assert.equal(shouldAnnounceDryRunExpiry({ dryRun: true, dryRunUntil: until }, 0, until + 1000), true, '到期且没通知过 → 该通知');
-    assert.equal(shouldAnnounceDryRunExpiry({ dryRun: true, dryRunUntil: until }, until, until + 600000), false, '同一截止时间通知过 → 不再通知');
-    assert.equal(shouldAnnounceDryRunExpiry({ dryRun: true, dryRunUntil: until }, until - 1, until - 1), false, '还没到点 → 不通知');
-    assert.equal(shouldAnnounceDryRunExpiry({ dryRun: true, dryRunUntil: until + 3600000 }, until, until + 7200000), true, '用户设了更晚的新截止时间 → 再通知一次');
+    const auto = { dryRun: true, dryRunAutoApply: true, dryRunUntil: until };
+    assert.equal(shouldAnnounceDryRunExpiry(auto, 0, until + 1000), true, '到期且没通知过 → 该通知');
+    assert.equal(shouldAnnounceDryRunExpiry(auto, until, until + 600000), false, '同一截止时间通知过 → 不再通知');
+    assert.equal(shouldAnnounceDryRunExpiry({ ...auto, dryRunUntil: until + 3600000 }, until, until + 7200000), true, '用户设了更晚的新截止时间 → 再通知一次');
+    assert.equal(shouldAnnounceDryRunExpiry({ dryRun: true, dryRunUntil: until }, 0, until + 1000), false, '没开到到期自动生效 → 不通知（不会转生效）');
     assert.equal(shouldAnnounceDryRunExpiry({ dryRun: false, dryRunUntil: until }, 0, until + 1000), false, '不是干跑 → 不通知');
-    assert.equal(shouldAnnounceDryRunExpiry({ dryRun: true, dryRunUntil: 0 }, 0, until), false, '干跑但没设截止时间 → 不通知');
+    assert.equal(shouldAnnounceDryRunExpiry({ dryRun: true, dryRunAutoApply: true, dryRunUntil: 0 }, 0, until), false, '干跑但没设截止时间 → 不通知');
     assert.ok(bridge.includes('shouldAnnounceDryRunExpiry(c, dryRunAnnouncedUntil)'), 'bridge 必须用这个判定');
     assert.ok(bridge.includes('admin-dryrun.json'), '已通知的截止时间必须落盘');
   });

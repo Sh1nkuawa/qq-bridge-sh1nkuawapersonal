@@ -12,7 +12,8 @@ export const AGY_ERRORS = {
   NOT_ON_DUTY: 'not-on-duty',
   REQUEUED_TOO_MANY: 'requeued-too-many',
   TURN_NOT_CLAIMED: 'turn-not-claimed',
-  EMPTY_REPLIES: 'empty-replies-disallowed'
+  EMPTY_REPLIES: 'empty-replies-disallowed',
+  STALE_LEASE: 'stale-lease'
 };
 
 /**
@@ -34,6 +35,7 @@ export function createAgyTransport({
   now = () => Date.now()
 } = {}) {
   let seq = 0;
+  let leaseSeq = 0;
   /** turnId -> turn */
   const turns = new Map();
   /** persona -> turnId[]（队首在前） */
@@ -47,6 +49,17 @@ export function createAgyTransport({
     return queues.get(persona);
   };
 
+  /** [06] 清掉队列里已失效/已认领的条目（防重复退回/迟到 worker 留下僵尸队首）。 */
+  function pruneQueue(persona) {
+    const list = queues.get(persona);
+    if (!list) return [];
+    for (let i = list.length - 1; i >= 0; i--) {
+      const live = turns.get(list[i].turnId);
+      if (!live || live.workerId) list.splice(i, 1);
+    }
+    return list;
+  }
+
   function makeTurnId(at) {
     seq += 1;
     const d = new Date(at + 8 * 3600 * 1000); // 北京时间
@@ -56,7 +69,7 @@ export function createAgyTransport({
 
   /** 通知一个正在等这个 persona 的 worker（enqueue 与 requeue 共用）。 */
   function notifyWaiters(persona) {
-    const list = queues.get(persona);
+    const list = pruneQueue(persona);
     if (!list || !list.length) return;
     for (const w of waiters) {
       if (w.persona === persona) {
@@ -202,30 +215,38 @@ export function createAgyTransport({
     const idx = list.findIndex((t) => t.turnId === id);
     if (idx >= 0) list.splice(idx, 1);
     turn.workerId = String(workerId ?? '');
+    leaseSeq += 1;
+    turn.leaseId = `L${leaseSeq}`;   // [06] 每次认领一个租约标识
     turn.leaseUntil = now() + leaseMs;
     stats.claimed += 1;
-    return { ok: true, turn: snapshot(turn), leaseUntil: turn.leaseUntil };
+    return { ok: true, turn: snapshot(turn), leaseUntil: turn.leaseUntil, leaseId: turn.leaseId };
   }
 
   /** 续租（看图/长任务时用）。 */
-  function touch({ turnId, workerId = null } = {}) {
+  function touch({ turnId, workerId = null, leaseId = null } = {}) {
     const turn = turns.get(String(turnId ?? ''));
     if (!turn) return { ok: false, http: 404, error: AGY_ERRORS.TURN_NOT_FOUND };
     if (!turn.workerId) return { ok: false, http: 409, error: AGY_ERRORS.TURN_NOT_CLAIMED };
     if (workerId != null && turn.workerId && String(workerId) !== turn.workerId) {
       return { ok: false, http: 409, error: AGY_ERRORS.ALREADY_CLAIMED };
     }
+    if (leaseId != null && turn.leaseId && String(leaseId) !== turn.leaseId) {
+      return { ok: false, http: 409, error: AGY_ERRORS.STALE_LEASE };
+    }
     turn.leaseUntil = now() + leaseMs;
     return { ok: true, leaseUntil: turn.leaseUntil };
   }
 
   /** 回话成功：出队、清租约。返回 turn（调用方负责真正发 QQ）。 */
-  function complete({ turnId, workerId = null, atUserId = null } = {}) {
+  function complete({ turnId, workerId = null, leaseId = null, atUserId = null } = {}) {
     const turn = turns.get(String(turnId ?? ''));
     if (!turn) return { ok: false, http: 404, error: AGY_ERRORS.TURN_NOT_FOUND };
     if (!turn.workerId) return { ok: false, http: 409, error: AGY_ERRORS.TURN_NOT_CLAIMED };
     if (workerId != null && String(workerId) !== turn.workerId) {
       return { ok: false, http: 409, error: AGY_ERRORS.ALREADY_CLAIMED };
+    }
+    if (leaseId != null && turn.leaseId && String(leaseId) !== turn.leaseId) {
+      return { ok: false, http: 409, error: AGY_ERRORS.STALE_LEASE };
     }
     turns.delete(turn.turnId);
     stats.completed += 1;
@@ -234,13 +255,36 @@ export function createAgyTransport({
     return { ok: true, turn };
   }
 
+  /** [05] 只校验能否完成（不改状态）；complete 前先校验，发送成功后才真正 complete。 */
+  function validateComplete({ turnId, workerId = null, leaseId = null } = {}) {
+    const turn = turns.get(String(turnId ?? ''));
+    if (!turn) return { ok: false, http: 404, error: AGY_ERRORS.TURN_NOT_FOUND };
+    if (!turn.workerId) return { ok: false, http: 409, error: AGY_ERRORS.TURN_NOT_CLAIMED };
+    if (workerId != null && String(workerId) !== turn.workerId) {
+      return { ok: false, http: 409, error: AGY_ERRORS.ALREADY_CLAIMED };
+    }
+    if (leaseId != null && turn.leaseId && String(leaseId) !== turn.leaseId) {
+      return { ok: false, http: 409, error: AGY_ERRORS.STALE_LEASE };
+    }
+    return { ok: true, turn: snapshot(turn) };
+  }
+
   /** 退回队首（拒答/超时/工具失败），attempts+1；超过上限则丢弃。 */
-  function requeue({ turnId, reason = 'manual', note = '' } = {}) {
+  function requeue({ turnId, workerId = null, leaseId = null, reason = 'manual', note = '' } = {}) {
     const id = String(turnId ?? '');
     const turn = turns.get(id);
     if (!turn) return { ok: false, http: 404, error: AGY_ERRORS.TURN_NOT_FOUND };
+    // [06] 只允许已认领的回合退回；重复退回（第二次起 workerId 已清）= 幂等拒绝，不再加次数/插队
+    if (!turn.workerId) return { ok: false, http: 409, error: AGY_ERRORS.TURN_NOT_CLAIMED };
+    if (workerId != null && String(workerId) !== turn.workerId) {
+      return { ok: false, http: 409, error: AGY_ERRORS.ALREADY_CLAIMED };
+    }
+    if (leaseId != null && turn.leaseId && String(leaseId) !== turn.leaseId) {
+      return { ok: false, http: 409, error: AGY_ERRORS.STALE_LEASE };
+    }
     turn.attempts += 1;
     turn.workerId = '';
+    turn.leaseId = '';
     turn.leaseUntil = 0;
     turn.lastRequeue = { reason, note, at: now() };
     if (turn.attempts > maxAttempts) {
@@ -319,5 +363,5 @@ export function createAgyTransport({
     waiters.clear();
   }
 
-  return { enqueue, wait, claim, complete, requeue, touch, sweep, status, hasWork, pending, reset, snapshot, setPrompt, dropUnclaimed, dropTurn, wake };
+  return { enqueue, wait, claim, complete, validateComplete, requeue, touch, sweep, status, hasWork, pending, reset, snapshot, setPrompt, dropUnclaimed, dropTurn, wake };
 }

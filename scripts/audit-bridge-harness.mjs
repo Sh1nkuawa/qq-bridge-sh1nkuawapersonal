@@ -124,6 +124,8 @@ export async function bridgeHarness({ config = {}, savedState, globals = {} } = 
     setReady(value) { dshReady = value; },
     setPresets(value) { dshPresetIds = value; dshDefaultPreset = 'standard'; },
     resetEpoch() { sessionEpoch++; },
+    bot, guardImpersonatorRename, adminCfg,
+    reserveSendQuotaV2, settleSendQuotaV2, preSleepWaitMsCfg, preSleepWaitBlockedV2,
   };
   bot.onPrivateMessage(async (event) => {`);
   const timers = new Set();

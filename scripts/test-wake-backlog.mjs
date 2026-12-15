@@ -64,7 +64,8 @@ ok('源码守卫：④⑤①② 四处接线都在，且旧写法已消失', () 
   // ① 入队带时间戳（两处）
   assert.equal((src.match(/pendingWakeReasons\.push\(\{ reason, seq, at: Date\.now\(\) \}\)/g) ?? []).length, 2);
   // ⑤ 已撤销：等待 baseline 必须保持原样（改它会破坏 qq_wait 契约 / in-flight wait 复检）
-  assert.match(src, /const baseline = replyWait && \(v2ToolEnabled\('getUnread'\) \|\| v2ToolEnabled\('getRecent'\)\) \? readThroughSeqV2\(st\) : requestSeq;/);
+  // [07] reply 等待基线 = 快照已展示水位（lastShownThroughSeq）之后的新消息
+  assert.match(src, /Math\.max\(readThroughSeqV2\(st\), Number\(st\.lastShownThroughSeq\) \|\| 0\)/);
   assert.ok(!/seenBaseline/.test(src), '⑤ 的 seenBaseline 不应残留');
   // ④ 等待中把积压交给当前回合并清空
   assert.match(src, /等待中交付 \$\{backlogN\} 条积压唤醒给当前回合/);

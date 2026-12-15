@@ -33,7 +33,7 @@ import { synthesizeJapanese } from './tts.js';
 import { birthdayPromptLine, loadBirthdays, markSent, saveBirthdays, shouldTickNow, todaysBirthdays } from './birthday.js';
 import { createSerialQueue } from './serialize.js';
 import { indexOfRole, shouldSwitch } from './persona-schedule.js';
-import { createAgyTransport } from './agy-transport.js';
+import { createAgyTransport, normalizeAtUserId } from './agy-transport.js';
 import { AGY_PROMPT_SPILL_BYTES, agyContextFilePath, agySpillPromptText, composeAgyPrompt, needsSpill, pickNewestWithinBudget } from './agy-prompt.js';
 import { composeAgySlimPrompt, slimImpressions, slimTopics } from './agy-slim-prompt.js';
 import { validateLocalImage } from './local-image.js';
@@ -1605,6 +1605,8 @@ function loadConfig() {
     // ── 传输层：dsh（默认）| agy（Antigravity worker）──────────────────────────────
   // ⚠️ 同 personaSchedule 的教训：loadConfig 是白名单式重建，不显式搬就永远 undefined ✗
   cfg.transport = String(file.transport ?? 'dsh') === 'agy' ? 'agy' : 'dsh';
+  // [08] 回落开关：none/false/off/disabled/0 → 不回落（DSH 请求必须为零）；默认/true/dsh/fallback → 允许回落
+  cfg.transportFallback = !(file.transportFallback === false || file.transportFallback === 0 || ['none', 'off', 'disabled', 'false'].includes(String(file.transportFallback ?? '').toLowerCase()));
 
   // ── 每日人格轮换（owner 2026-11-15）────────────────────────────────────────
   // ⚠️ 这里必须显式搬：loadConfig() 是"白名单式重建"，config.json 里多出来的字段会被丢掉 ✗
@@ -2019,6 +2021,37 @@ let stateDirHardened = null;
 // ── 主流程 ──────────────────────────────────────────────────────────────────
 async function main() {
   const cfg = loadConfig();
+  // [13] 沉睡前观察时长：单一来源（0 合法 = 不做观察；未配置时默认 180000）。
+  // 不要写 `Number(x) || 180000`：那会把合法的 0 吃掉，导致『剩余 0 分钟却还拒绝收尾』。
+  function preSleepWaitMsCfg() {
+    const w = cfg.socialV2?.wake ?? {};
+    const n = Number(w.preSleepWaitMs);
+    return Number.isFinite(n) ? Math.max(0, n) : 180000;
+  }
+  // [10] 发送额度：预占 / 结算共用（send_burst 与 send-message 走同一套）。
+  // 预占按条数 push 时间戳；结算时只让真正发出去的条数占额度（失败部分退还）。
+  function reserveSendQuotaV2(st, count, now) {
+    const sendCfg = cfg.socialV2?.send ?? {};
+    const maxPerMinute = Number(sendCfg.maxSendPerMinute) || 0;
+    const maxPerHour = Number(sendCfg.maxSendPerHour) || 0;
+    const recentMinute = (st.sendTimes || []).filter((t) => now - t < 60000).length;
+    const recentHour = (st.sendTimes || []).filter((t) => now - t < 3600000).length;
+    if ((maxPerMinute > 0 && recentMinute + count > maxPerMinute) || (maxPerHour > 0 && recentHour + count > maxPerHour)) {
+      return { ok: false, error: '发送频率超限，请稍后再试' };
+    }
+    for (let i = 0; i < count; i++) st.sendTimes.push(now);
+    if (st.sendTimes.length > 500) st.sendTimes = st.sendTimes.slice(-500);
+    return { ok: true };
+  }
+  function settleSendQuotaV2(st, reservedAt, total, sent) {
+    if (!st) return;
+    const refund = Math.max(0, Number(total) - Number(sent));
+    for (let i = 0; i < refund; i++) {
+      const idx = st.sendTimes.indexOf(reservedAt);
+      if (idx >= 0) st.sendTimes.splice(idx, 1);
+    }
+    if (st.sendTimes.length > 500) st.sendTimes = st.sendTimes.slice(-500);
+  }
   fs.mkdirSync(STATE_DIR, { recursive: true });
   hardenStateDirAcl();
   acquireLock();
@@ -3072,7 +3105,7 @@ async function main() {
     rememberDryRunAnnounced(c.dryRunUntil);
     log(`[admin] 干跑已到期（${new Date(c.dryRunUntil).toLocaleString('zh-CN')}），群管理转为**生效**（dryRunUntil 已过）`);
     appendActivity('[admin] 干跑到期，禁言功能转为生效');
-    void notifyOwner('群管理已生效', `干跑截止时间到了（${new Date(c.dryRunUntil).toLocaleString('zh-CN')}）。从现在起，刷屏/持续骂我会**真的禁言** 1~10 分钟，执行后私聊告诉你。想继续观察就把控制台的「干跑」重新勾上并清空截止时间。`).catch(() => {});
+    void notifyOwner('群管理已生效', `干跑截止时间到了（${new Date(c.dryRunUntil).toLocaleString('zh-CN')}，你已显式开启『到期自动生效』）。从现在起，刷屏/持续骂我会**真的禁言** 1~10 分钟，执行后私聊告诉你。想继续观察就把控制台的「干跑」重新勾上（不勾『到期自动生效』即长期干跑）。`).catch(() => {});
   }
 
   function adminEnabled() {
@@ -5042,7 +5075,7 @@ async function main() {
             onDuty: dutyOf()
           });
           if (r.ok) agyNoteWorkerSeen(r.turn?.persona ?? agyBody.persona);
-          sendJson(r.ok ? { ok: true, turn: r.turn, leaseUntil: r.leaseUntil } : { ok: false, error: r.error }, r.http ?? 200);
+          sendJson(r.ok ? { ok: true, turn: r.turn, leaseUntil: r.leaseUntil, leaseId: r.leaseId } : { ok: false, error: r.error }, r.http ?? 200);
           return;
         }
         if (req.method === 'POST' && action === 'send-image') {
@@ -5112,12 +5145,12 @@ async function main() {
           return;
         }
         if (req.method === 'POST' && action === 'touch') {
-          const r = agyTransport.touch({ turnId: agyBody.turnId, workerId: agyBody.workerId });
+          const r = agyTransport.touch({ turnId: agyBody.turnId, workerId: agyBody.workerId, leaseId: agyBody.leaseId });
           sendJson(r.ok ? { ok: true, leaseUntil: r.leaseUntil } : { ok: false, error: r.error }, r.http ?? 200);
           return;
         }
         if (req.method === 'POST' && action === 'requeue') {
-          const r = agyTransport.requeue({ turnId: agyBody.turnId, reason: agyBody.reason, note: agyBody.note });
+          const r = agyTransport.requeue({ turnId: agyBody.turnId, workerId: agyBody.workerId, leaseId: agyBody.leaseId, reason: agyBody.reason, note: agyBody.note });
           log(`[agy] 回合退回 ${agyBody.turnId}（${agyBody.reason ?? 'manual'}）` + (r.attempts ? ` attempts=${r.attempts}` : ''));
           if (!r.ok && r.error === 'requeued-too-many') {
             try {
@@ -5136,46 +5169,71 @@ async function main() {
           return;
         }
         if (req.method === 'POST' && action === 'complete') {
-          const replies = Array.isArray(agyBody.replies) ? agyBody.replies.map((x) => String(x ?? '')).filter(Boolean) : [];
-          // atUserId：让这一条回复真正 @ 到人（契约 §10 · AGY 侧 2026-11-25 申请）
-          const r = agyTransport.complete({ turnId: agyBody.turnId, workerId: agyBody.workerId, atUserId: agyBody.atUserId ?? agyBody.at ?? null });
-          if (!r.ok) { sendJson({ ok: false, error: r.error }, r.http ?? 200); return; }
-          let sent = 0; let failed = 0;
+          // [05] 先校验请求（缺 replies → 400，只有显式 [] 才表示沉默）；再发送；最后才完成回合。
+          if (!Array.isArray(agyBody.replies)) {
+            sendJson({ ok: false, error: 'empty-replies-disallowed', error_code: 'empty-replies-disallowed' }, 400);
+            return;
+          }
+          const replies = agyBody.replies.map((x) => String(x ?? '')).filter(Boolean);
+          const pre = agyTransport.validateComplete({ turnId: agyBody.turnId, workerId: agyBody.workerId, leaseId: agyBody.leaseId });
+          if (!pre.ok) { sendJson({ ok: false, error: pre.error }, pre.http ?? 200); return; }
+          const turn = pre.turn;
+          const key = turn.key;
+          // [04] 与 send-message / send-burst 同一套发送策略：静默、条数/字数、敏感信息、额度
+          if (shouldBlockSilentReply(key)) { sendJson({ ok: false, error: 'silent' }, 403); return; }
+          const sendCfg = cfg.socialV2?.send ?? {};
+          const maxMsgs = Math.max(1, Number(sendCfg.burstMaxMessages) || 8);
+          const maxChars = Math.max(1, Number(sendCfg.maxMessageChars) || 500);
+          if (replies.length > maxMsgs) { sendJson({ ok: false, error: `最多发送 ${maxMsgs} 条` }, 400); return; }
+          for (const msg of replies) {
+            if (msg.length > maxChars) { sendJson({ ok: false, error: `单条消息不能超过 ${maxChars} 字` }, 400); return; }
+            if (SENSITIVE_RE.test(msg)) { sendJson({ ok: false, error: '消息含敏感信息，已阻止发送' }, 403); return; }
+          }
+          const stBefore = getSocialV2State(key);
+          const now = Date.now();
+          if (replies.length) {
+            const quota = reserveSendQuotaV2(stBefore, replies.length, now);
+            if (!quota.ok) { sendJson({ ok: false, error: quota.error }, 429); return; }
+          }
+          let sentList = [];
+          let sendError = null;
           if (replies.length) {
             try {
-              const sentList = await sendMessagesV2(r.turn.key, replies, [], agyBody.replyToMessageId ?? null, r.turn.atUserId ?? null);
-              sent = replies.length;
-              // ⚠️ 自己发的消息必须记回上下文（2026-11-25 实测漏了）：
-              // 其他所有发送路径（控制台/工具发送/send-burst）都会 recordSentMessagesV2 + 更新
-              // lastAiReplyAt；AGY 这条漏了 ⇒ 下一轮 prompt 的【最近对话】里没有自己刚说的话，
-              // 「你上次发言 N 分钟前」永远不对，心情/双态/回复检查也全都基于陈旧状态 ✗
-              try {
-                recordSentMessagesV2(r.turn.key, Array.isArray(sentList) && sentList.length ? sentList : replies);
-                const stAfter = getSocialV2State(r.turn.key);
-                stAfter.lastAiReplyAt = Date.now();
-                saveSocialV2State();
-                // 契约 §10（AGY 侧 2026-11-25）：DSH 的每条发送路径都会排一次回复检查，
-                // AGY 漏了 ⇒ 回完"有人接话吗"这一步没人做。补上（它内部会判断"真的还欠一句话"才排）
-                scheduleReplyCheckV2(r.turn.key);
-              } catch (error) {
-                log(`[agy] 记录自己发的消息失败 ${r.turn.key}：${error?.message ?? error}`);
-              }
+              sentList = await sendMessagesV2(key, replies, [], agyBody.replyToMessageId ?? null,
+                normalizeAtUserId(agyBody.atUserId ?? agyBody.at ?? turn.atUserId ?? null));
             } catch (error) {
-              failed = replies.length;
-              log(`[agy] 发送失败 ${r.turn.key}：${error?.message ?? error}`);
+              sendError = error;
+              sentList = Array.isArray(error?.sent) ? error.sent : [];
             }
           }
+          settleSendQuotaV2(stBefore, now, replies.length, sentList.length);
+          if (sentList.length) {
+            try {
+              recordSentMessagesV2(key, sentList);
+              const stAfter = getSocialV2State(key);
+              stAfter.lastAiReplyAt = Date.now();
+              saveSocialV2State();
+              scheduleReplyCheckV2(key);
+            } catch (error) {
+              log(`[agy] 记录自己发的消息失败 ${key}：${error?.message ?? error}`);
+            }
+          }
+          if (sendError) {
+            log(`[agy] 发送失败 ${key}：${sendError?.message ?? sendError}（已成功 ${sentList.length}/${replies.length} 条）`);
+            // 不完成回合、不推进已读：部分/全部失败时保留可恢复任务，让 worker 按契约退回或重试。
+            sendJson({ ok: false, error: sendError?.message ?? String(sendError), sent: sentList.length, failed: replies.length - sentList.length }, 200);
+            return;
+          }
+          // 发送成功（或显式 [] 的主动沉默）才真正完成回合
+          const r = agyTransport.complete({ turnId: agyBody.turnId, workerId: agyBody.workerId, leaseId: agyBody.leaseId, atUserId: agyBody.atUserId ?? agyBody.at ?? null });
+          if (!r.ok) { sendJson({ ok: false, error: r.error }, r.http ?? 200); return; }
           agyLastCompleteAt = Date.now();
           agyNoteWorkerSeen(r.turn.persona);
-          // 成功完成 ⇒ 解除降级（链路恢复了，别再白白走 DSH 花钱）
           agyDegradedUntil.delete(String(r.turn.persona ?? ''));
           AGY_DEGRADE_NOTE.delete(String(r.turn.persona ?? ''));
-          // ⭐ 必须释放繁忙标记，否则这一轮结束后所有新唤醒都会被挡住（AGY 侧联调发现 ✗）
-          // 已读水位用**这个回合自己**的快照水位（turn.readThroughSeq）：
-          // AGY 那边没有 qq_mark_read，桥接必须在收尾时代为提交，否则未读会一轮轮堆积 ✗
           agyReleaseTurn(r.turn.key, { throughSeq: r.turn.readThroughSeq });
-          log(`[agy] 回合完成 ${r.turn.turnId}（${r.turn.persona}）发送 ${sent} 条，失败 ${failed} 条`);
-          sendJson({ ok: true, sent, failed });
+          log(`[agy] 回合完成 ${r.turn.turnId}（${r.turn.persona}）发送 ${sentList.length} 条，失败 0 条`);
+          sendJson({ ok: true, sent: sentList.length, failed: 0 });
           return;
         }
         // ── #3 记忆（AGY 模式下模型没有 qq_memory_* 工具 ⇒ 由 CLI 走这里）──
@@ -6208,6 +6266,10 @@ async function main() {
           // admin：群管理（禁言 / 群公告）参数归一化（用 mergeAdminConfig 收敛，避免控制台传入非法值）
           if (body.admin && typeof body.admin === 'object') {
             const mergedAdmin = mergeAdminConfig({ ...(current.admin ?? {}), ...body.admin });
+            // [01] 重新勾选干跑但没提供期限、也没显式开『到期自动生效』→ 清掉当前期限（避免旧期限残留）
+            if (body.admin.dryRun === true && body.admin.dryRunUntil === undefined && body.admin.dryRunAutoApply !== true) {
+              mergedAdmin.dryRunUntil = 0;
+            }
             merged.admin = mergedAdmin;
           }
           // feedback：数值/布尔归一化
@@ -6283,6 +6345,14 @@ async function main() {
           sessionPromises.clear();
           clearAllSocialV2Timers();
           drainAllPromptQueues('二代状态已重置');
+          // [03] 重置清理全部在途任务：离线补投队列、挂起请求、限流重试定时器、AGY 待领/已领回合
+          for (const entry of pending.values()) { if (entry?.timer) clearTimeout(entry.timer); }
+          pending.clear();
+          queued.clear();
+          for (const timer of wakeRateLimitTimers.values()) clearTimeout(timer);
+          wakeRateLimitTimers.clear();
+          wakeRateLimitTries.clear();
+          try { agyTransport.reset(); } catch {}
           for (const key of [...socialV2.conversations.keys()]) {
             const sid = state.sessions[key];
             if (sid) {
@@ -6532,7 +6602,7 @@ async function main() {
           // 如果当前已经是“潜水”唤醒配置，且最近还有对话/刚被唤醒，不允许用 mark_read 直接回到潜水；
           // 必须先等够沉睡前观察窗口，避免“聊两句又去潜水”。
           if (isSleepingConfigV2(st.wakeConfig) && preSleepWaitBlockedV2(st)) {
-            const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 180000);
+            const preSleepMs = preSleepWaitMsCfg();
             const remaining = Math.max(0, preSleepMs - ((st.lastIncomingAt || 0) ? Date.now() - st.lastIncomingAt : 0));
             const remainMin = Math.ceil(remaining / 60000);
             sendJson({
@@ -6668,7 +6738,7 @@ async function main() {
           }
           // 沉睡前强制观察窗口：除非对方明确结束、或已经安静/等待足够时间，否则不允许 AI 聊两句就设置潜水。
           if (isSleepingConfigV2(next) && preSleepWaitBlockedV2(st)) {
-            const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 180000);
+            const preSleepMs = preSleepWaitMsCfg();
             const remaining = Math.max(0, preSleepMs - ((st.lastIncomingAt || 0) ? Date.now() - st.lastIncomingAt : 0));
             const remainMin = Math.ceil(remaining / 60000);
             sendJson({
@@ -6830,22 +6900,19 @@ async function main() {
               return;
             }
           }
+          let st = null;
+          let now = Date.now();
           try {
-            const st = getSocialV2State(key);
-            const now = Date.now();
-            const maxPerMinute = Number(sendCfg.maxSendPerMinute) || 0;
-            const maxPerHour = Number(sendCfg.maxSendPerHour) || 0;
-            const recentMinute = (st.sendTimes || []).filter((t) => now - t < 60000).length;
-            const recentHour = (st.sendTimes || []).filter((t) => now - t < 3600000).length;
-            if ((maxPerMinute > 0 && recentMinute + messages.length > maxPerMinute) || (maxPerHour > 0 && recentHour + messages.length > maxPerHour)) {
-              sendJson({ ok: false, error: '发送频率超限，请稍后再试' }, 429);
+            st = getSocialV2State(key);
+            now = Date.now();
+            const quota = reserveSendQuotaV2(st, messages.length, now);
+            if (!quota.ok) {
+              sendJson({ ok: false, error: quota.error }, 429);
               return;
             }
-            // 先预占发送额度，避免并发绕过限频
-            for (let i = 0; i < messages.length; i++) st.sendTimes.push(now);
-            if (st.sendTimes.length > 500) st.sendTimes = st.sendTimes.slice(-500);
             const delays = computeGapsV2(messages, 'auto', undefined, undefined, sendCfg);
             const sentMessages = await sendMessagesV2(key, messages, delays);
+            settleSendQuotaV2(st, now, messages.length, sentMessages.length);
             recordSentMessagesV2(key, sentMessages);
             st.lastAiReplyAt = now;
             st.lastActionAt = now;
@@ -6863,15 +6930,12 @@ async function main() {
               recordSentMessagesV2(key, error.sent);
               log(`[reserved2] 工具分条发送部分成功 ${error.sent.length}/${messages.length} 条，已记录已发消息`);
             }
-            // 失败/未发出的消息回滚预占的发送额度，避免假 429。
+            // 失败/未发出的消息回滚预占的发送额度，避免假 429（st 可能还没初始化）。
             const sentCount = Array.isArray(error?.sent) ? error.sent.length : 0;
-            const failedCount = Math.max(0, messages.length - sentCount);
-            for (let i = 0; i < failedCount; i++) {
-              const idx = st.sendTimes.indexOf(now);
-              if (idx >= 0) st.sendTimes.splice(idx, 1);
+            if (st) {
+              settleSendQuotaV2(st, now, messages.length, sentCount);
+              saveSocialV2State();
             }
-            if (st.sendTimes.length > 500) st.sendTimes = st.sendTimes.slice(-500);
-            saveSocialV2State();
             sendJson({ ok: false, error: error?.message ?? String(error) }, 500);
           }
           return;
@@ -6965,27 +7029,18 @@ async function main() {
           // 先做发送频率检查并预占额度，再解析引用目标，避免未限流的引用查询打爆 OneBot。
           const st = getSocialV2State(key);
           const now = Date.now();
-          const maxPerMinute = Number(sendCfg.maxSendPerMinute) || 0;
-          const maxPerHour = Number(sendCfg.maxSendPerHour) || 0;
-          const recentMinute = (st.sendTimes || []).filter((t) => now - t < 60000).length;
-          const recentHour = (st.sendTimes || []).filter((t) => now - t < 3600000).length;
-          if ((maxPerMinute > 0 && recentMinute + messages.length > maxPerMinute) || (maxPerHour > 0 && recentHour + messages.length > maxPerHour)) {
-            sendJson({ ok: false, error: '发送频率超限，请稍后再试' }, 429);
+          const quota = reserveSendQuotaV2(st, messages.length, now);
+          if (!quota.ok) {
+            sendJson({ ok: false, error: quota.error }, 429);
             return;
           }
-          // 先预占发送额度，避免并发绕过限频
-          for (let i = 0; i < messages.length; i++) st.sendTimes.push(now);
-          if (st.sendTimes.length > 500) st.sendTimes = st.sendTimes.slice(-500);
           let quotedInfo = null;
           let actualReplyToMessageId = replyToMessageId;
           if (replyToMessageId !== undefined && replyToMessageId !== null && String(replyToMessageId).trim() !== '') {
             const resolved = await resolveReplyTargetV2(st, kind, id, String(replyToMessageId).trim());
             if (!resolved) {
               // 引用解析失败：回滚已预占的发送额度
-              for (let i = 0; i < messages.length; i++) {
-                const idx = st.sendTimes.indexOf(now);
-                if (idx >= 0) st.sendTimes.splice(idx, 1);
-              }
+              settleSendQuotaV2(st, now, messages.length, 0);
               saveSocialV2State();
               sendJson({ ok: false, error: '无法解析被引用消息，请确认 message id 正确且属于当前会话（可用 qq_get_message_detail 查看）' }, 400);
               return;
@@ -6995,6 +7050,7 @@ async function main() {
           }
           try {
             const sentMessages = await sendMessagesV2(key, messages, delays, actualReplyToMessageId, atUserId);
+            settleSendQuotaV2(st, now, messages.length, sentMessages.length);
             recordSentMessagesV2(key, sentMessages);
             st.lastAiReplyAt = now;
             st.lastActionAt = now;
@@ -7014,12 +7070,7 @@ async function main() {
             }
             // 失败/未发出的消息回滚预占的发送额度，避免假 429。
             const sentCount = Array.isArray(error?.sent) ? error.sent.length : 0;
-            const failedCount = Math.max(0, messages.length - sentCount);
-            for (let i = 0; i < failedCount; i++) {
-              const idx = st.sendTimes.indexOf(now);
-              if (idx >= 0) st.sendTimes.splice(idx, 1);
-            }
-            if (st.sendTimes.length > 500) st.sendTimes = st.sendTimes.slice(-500);
+            settleSendQuotaV2(st, now, messages.length, sentCount);
             saveSocialV2State();
             sendJson({ ok: false, error: error?.message ?? String(error) }, 500);
           }
@@ -8308,12 +8359,17 @@ async function main() {
           // "2 秒缝隙"，但实测那样会让 qq_wait 在"有未读"时**立刻返回**，改变等待契约并打断
           // in-flight wait 的权限复检流程（回归里 4 条行为断言当场变红 ✗）。而那条缝隙消息当时
           // 同样进了 pendingWakeReasons，**④ 已经能把它交给当前回合** ✓，所以这里保持原样。
-          const baseline = replyWait && (v2ToolEnabled('getUnread') || v2ToolEnabled('getRecent')) ? readThroughSeqV2(st) : requestSeq;
+          // [07] '本轮已展示'：reply 等待只返回快照（lastShownThroughSeq）之后的新消息；
+          // 没展示过的旧未读仍可用 getUnread/getRecent 补查，不在这里重复塞回来。
+          const baseline = replyWait && (v2ToolEnabled('getUnread') || v2ToolEnabled('getRecent'))
+            ? Math.max(readThroughSeqV2(st), Number(st.lastShownThroughSeq) || 0)
+            : requestSeq;
           const start = Date.now();
           let arrived = false;
           let lastNewAt = 0;
           let aborted = false;
           let backlogDelivered = 0;   // ④ 这次等待顺手交付了几条积压唤醒
+          let backlogSeqs = [];       // [07] 被消费的暂存唤醒序号：正文要按这些序号带回
           req.on('close', () => { aborted = true; });
           if (replyWait) {
             const incomingAt = () => {
@@ -8344,6 +8400,8 @@ async function main() {
             const backlogN = Array.isArray(st.pendingWakeReasons) ? st.pendingWakeReasons.length : 0;
             if (backlogN > 0) {
               backlogDelivered = backlogN;
+            // [07] 暂存序号先记下，后面按它把正文带回来（否则 seq <= wait 起点时正文会被过滤空）
+            backlogSeqs = st.pendingWakeReasons.map((r) => Number(r?.seq) || 0).filter((n) => n > 0);
               // ⚠️ 交付 ≠ 被处理：这一轮可能正好在收尾 —— 2026-10-16 实测，交付后它一句话都没再说，
               // 那个 @ 唤醒就这么丢了（群里表现就是"发了卡片、@ 了它，它却只回一句看不了"）。
               // 所以记下交付时刻与内容；turn 结束时若此后没有新发言，就重新排一次唤醒。
@@ -8384,12 +8442,12 @@ async function main() {
             sendJson({ ok: false, error: '等待期间会话已重置或权限已变化，请重新读取会话' }, 403);
             return;
           }
-          const preSleepWaitMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 180000);
+          const preSleepWaitMs = preSleepWaitMsCfg();
           const preSleepRemainingMs = preSleepWaitBlockedV2(st)
             ? Math.max(0, preSleepWaitMs - ((st.lastIncomingAt || 0) ? Date.now() - st.lastIncomingAt : 0))
             : 0;
           const quiet = (replyWait || (arrived && quietMs > 0)) && (Date.now() - lastNewAt >= quietMs);
-          // 判断这次等待是否是“沉睡前观察尝试”：AI 明确请求等满观察窗口（默认 5 分钟）。
+          // 判断这次等待是否是“沉睡前观察尝试”：AI 明确请求等满观察窗口（时长以 preSleepWaitMsCfg() 为准）。
           // 只有这种尝试里等到新消息，才会把“已观察并看到新消息”标记下来，允许 AI 看过新消息后直接决定不参与并沉睡。
           const preSleepAttempt = !replyWait && timeoutMs >= preSleepWaitMs;
           // 只有“没等到新消息且总时长达到观察窗口”或“最后一条新消息之后安静满了观察窗口”才算满足沉睡前等待；
@@ -8406,7 +8464,7 @@ async function main() {
             st.preSleepWaitAccumMs = 0;
           } else if (!replyWait) {
             // 等待期间有新消息：
-            // - 如果这是一次 5 分钟沉睡前观察尝试，则标记“已观察”，AI 看过 newMessages 后可自行决定是否参与；
+            // - 如果这是一次完整观察尝试，则标记“已观察”，AI 看过 newMessages 后可自行决定是否参与；
             // - 否则只清空累计，不算完成沉睡前观察。
             if (preSleepAttempt) {
               st.preSleepWaitObservedAt = Date.now();
@@ -8423,7 +8481,7 @@ async function main() {
               ...(v2ToolEnabled('getRecent') ? st.recentMessages : [])]
             : (Array.isArray(st.recentMessages) ? st.recentMessages : []);
           const pending = [...new Map(history
-            .filter((m) => m && !m.isSelf && (m.seq || 0) > baseline)
+            .filter((m) => m && !m.isSelf && ((m.seq || 0) > baseline || backlogSeqs.includes(Number(m.seq) || 0)))
             .map((m) => [m.seq, m])).values()].sort((a, b) => a.seq - b.seq);
           // `arrived` is recomputed against what this request may actually hand over,
           // so a suppressed buffer cannot report an arrival it is not allowed to show.
@@ -10801,6 +10859,9 @@ async function main() {
           || (sessionId && state.sessions[key] !== sessionId)) {
         throw new Error('发送已取消：会话、模式或白名单已变化');
       }
+      // [04] 每条真正发出前复查静默/暂停（不只是入队前那一次）
+      if (shouldBlockSilentReply(key)) throw new Error('发送已取消：静默模式已开启');
+      if (socialV2.paused) throw new Error('发送已取消：二代 AI 已暂停');
     };
   }
 
@@ -11271,7 +11332,7 @@ async function main() {
     const w = cfg.socialV2?.wake ?? {};
     if (w.preSleepWaitEnabled === false) return false;
     if (hasExplicitEndV2(st)) return false;
-    const waitMs = Math.max(0, Number(w.preSleepWaitMs) || 300000);
+    const waitMs = preSleepWaitMsCfg();
     const now = Date.now();
     // 已经连续安静满观察窗口：可以直接设置潜水。
     if ((st.lastIncomingAt || 0) && now - st.lastIncomingAt >= waitMs) return false;
@@ -11439,6 +11500,15 @@ async function main() {
             preSleepWaitSatisfiedAt: Number(val.preSleepWaitSatisfiedAt) || 0,
             preSleepWaitObservedAt: Number(val.preSleepWaitObservedAt) || 0,
             preSleepWaitAccumMs: Number(val.preSleepWaitAccumMs) || 0,
+            // [12] 生图/重试短命状态也要跨重启恢复（之前 Save 写了、Load 没读 → 重启后丢）
+            imageTicket: val.imageTicket || null,
+            imageAck: val.imageAck || null,
+            imagePending: val.imagePending || null,
+            imageJob: val.imageJob || null,
+            imageFail: val.imageFail || null,
+            imageDone: val.imageDone || null,
+            retryHint: val.retryHint || null,
+            malformedRetry: val.malformedRetry || null,
             lastUnreadSeq: Number(val.lastUnreadSeq) || 0,
             lastReadThroughSeq: Number.isSafeInteger(val.lastReadThroughSeq) && val.lastReadThroughSeq >= 0
               ? Math.min(val.lastReadThroughSeq, Number(val.lastUnreadSeq) || 0) : 0,
@@ -11517,8 +11587,9 @@ async function main() {
       for (const [key, st] of socialV2.conversations) {
         obj.conversations[key] = {
           wakeConfig: st.wakeConfig,
-          recentMessages: st.recentMessages.slice(-200),
-          unread: st.unread.slice(-100),
+          // [12] 与内存/配置保持一致：配置允许更大的窗口时不能固定截 200/100
+          recentMessages: st.recentMessages.slice(-Math.max(200, Number(cfg.socialV2?.context?.recentLimit) || 100)),
+          unread: st.unread.slice(-Math.max(100, Number(cfg.socialV2?.context?.unreadLimit) || 30)),
           lastWakeReason: st.lastWakeReason,
           lastAiReplyAt: st.lastAiReplyAt,
           lastActionAt: st.lastActionAt,
@@ -11535,7 +11606,7 @@ async function main() {
           preSleepWaitAccumMs: st.preSleepWaitAccumMs || 0,
           lastUnreadSeq: st.lastUnreadSeq || 0,
           lastReadThroughSeq: st.lastReadThroughSeq || 0,
-          // 热聊窗口（回复后 5 分钟滑动）：落盘，重启后仍然"刚聊起来" ✓
+          // 热聊窗口（回复后滑动窗口）：落盘，重启后仍然"刚聊起来" ✓
           hotChatUntil: Number(st.hotChatUntil) || 0,
           activeTopics: Array.isArray(st.activeTopics) ? st.activeTopics.slice(-50) : [],
           pendingThoughts: Array.isArray(st.pendingThoughts) ? st.pendingThoughts.slice(-50) : [],
@@ -11976,7 +12047,7 @@ async function main() {
       // 只有把 transport 设成 agy 且 transportFallback=false 时才强制不走 DSH。
       const duty = dutyPersona;
       const dutySeenAt = agyWorkerSeenAtFor(duty);
-      if (agyDutyStale(duty) && cfg.transportFallback !== false) {
+      if (agyDutyStale(duty) && cfg.transportFallback === true) {
         log(`[agy] 值班者「${duty}」掉线（${dutySeenAt ? Math.round((Date.now() - dutySeenAt) / 1000) + 's 没心跳' : '从未上报心跳'}）→ 本次回落 DSH`);
         // 落到下面的 DSH 分支（不 return）
       } else {
@@ -11984,11 +12055,10 @@ async function main() {
         // （没有 MCP、没有 qq_get_unread_messages），它唯一能看到的群消息就是这里塞的这一份。
         // 2026-11-25 观察发现原来漏了这一段 ⇒ 模型只看到"未读 N 条"和最后 30 个字，
         // 回什么全凭猜（这就是两轮 sent:0 的原因）✗
+        // [08] AGY 没有 QQ 工具：无论在线/离线补投、有没有 wakeReason，都必须给消息快照（原文不能丢）
         let snapshot = null;
-        if (opts.wakeReason) {
-          try { snapshot = buildWakeSnapshotV2(key, { force: true }); } catch (error) {
-            log(`[agy] 生成消息快照失败 ${key}：${error?.message ?? error}`);
-          }
+        try { snapshot = buildWakeSnapshotV2(key, { force: true }); } catch (error) {
+          log(`[agy] 生成消息快照失败 ${key}：${error?.message ?? error}`);
         }
         // 2026-12-09 契约 §10（AGY 侧实测）：完整版每轮 22KB，其中 17KB 是**每轮重复**的
         // DSH qq_* 工具说明书 + 全群印象 + 全部话题 ⇒ 每轮都要落盘 + 多一次 read_file 往返（3~5s）。
@@ -12735,6 +12805,18 @@ async function main() {
     const st = getSocialV2State(key);
     const recentLimit = Number(cfg.socialV2?.context?.recentLimit) || 100;
     const unreadLimit = Number(cfg.socialV2?.context?.unreadLimit) || 30;
+    // [11] 幂等去重必须在任何副作用之前：不推进 seq、不刷观察时钟、不记 forward、不触发后续处理。
+    // messageId 才是稳定标识 —— seq 是每次入库自增的，拿它去重没用。
+    // 用 typeof 保护：拍一拍那条记录路径没有 messageId 参数，不能直接引用。
+    const dedupeId = (typeof messageId !== 'undefined' && messageId != null) ? String(messageId) : '';
+    if (dedupeId) {
+      const existing = (Array.isArray(st.recentMessages) ? st.recentMessages : []).find((m) => m && String(m.messageId ?? '') === dedupeId);
+      if (existing) {
+        log(`[incoming] 忽略重复投递（messageId=${dedupeId}，已在最近消息里）`);
+        // 返回 copy 并带 duplicate 标记：调用方据此停止后续处理；不修改已存的那条
+        return { ...existing, duplicate: true };
+      }
+    }
     const safeMedia = Array.isArray(media) ? media.map((m) => ({
       kind: m?.kind === 'face' ? 'face' : 'image',
       file: m?.file ? String(m.file) : undefined,
@@ -12807,19 +12889,6 @@ async function main() {
     st.preSleepWaitSatisfiedAt = 0; // 有新消息进来，之前的“沉睡前已等待/已观察”作废
     st.preSleepWaitObservedAt = 0;
     st.preSleepWaitAccumMs = 0;
-    // ⚠️ 幂等去重：同一条消息可能被网关/重连**重复投递**（2026-10-20 实测：一条消息被记了
-    // 100 遍 ⇒ 刷屏判定数到 50 次 ⇒ 误禁言一位群友 ✗）。messageId 才是稳定标识 ——
-    // seq 是每次入库自增的，拿它去重没用。
-    // 用 typeof 保护：拍一拍那条记录路径没有 messageId 参数，不能直接引用。
-    const dedupeId = (typeof messageId !== 'undefined' && messageId != null) ? String(messageId) : '';
-    if (dedupeId) {
-      const existing = st.recentMessages.find((m) => m && String(m.messageId ?? '') === dedupeId);
-      if (existing) {
-        log(`[incoming] 忽略重复投递（messageId=${dedupeId}，已在最近消息里）`);
-        // 返回已有的那条（而不是 null）：调用方若用了返回值也不会崩；副作用不再重复触发
-        return existing;
-      }
-    }
     st.recentMessages.push(msg);
     if (st.recentMessages.length > recentLimit) st.recentMessages.splice(0, st.recentMessages.length - recentLimit);
     st.unread.push(msg);
@@ -12895,9 +12964,14 @@ async function main() {
   // 冒名守卫：把"改了昵称来装 bot"的群友改成「冒名·X」。
   // 只认"像 bot 名"的组合（哦鲸/鲸鲸/哦鲸鲸），**不认单独的 哦 / 鲸**（会误伤 哦豁/鲸落）；
   // 不改群主/管理员/bot 自己；已改过的不再改；每小时最多 5 次。
+  // [02] 改名片是管理写操作：受群管理开关 / 群范围 / 干跑约束；身份不明绝不写
+  //      （成员查询超时、空响应、非 ok、管理员/群主 ⇒ 一律跳过）。
   const renameDone = new Map();       // key → Set(userId|归一化名片)
   const renameRecent = new Map();     // key → [时间戳]
+  const renameInFlight = new Set();   // 正在改的 key（并发重复事件只允许一次写）
   async function guardImpersonatorRename(key, msg) {
+    const groupId = String(key).replace('group:', '');
+    if (!adminAppliesToGroup(groupId)) return;
     const done = (() => { if (!renameDone.has(key)) renameDone.set(key, new Set()); return renameDone.get(key); })();
     const recent = (() => { if (!renameRecent.has(key)) renameRecent.set(key, []); return renameRecent.get(key); })();
     const card = String(msg?.sender ?? '');
@@ -12905,21 +12979,38 @@ async function main() {
     if (!card || !userId) return;
     const first = decideRename({ card, isSelf: false, isOwner: !!msg?.isOwner, userId, done, recentRenameAt: recent });
     if (!first.rename) return;
-    // 只在真的要改时，才去查这个人是不是管理员（省一次 API 调用）
-    let isAdmin = false;
+    if (renameInFlight.has(first.key)) return;
+    renameInFlight.add(first.key);
     try {
-      const res = await bot.request(ADMIN_ACTIONS.memberInfo, { group_id: Number(String(key).replace('group:', '')), user_id: Number(userId), no_cache: true });
-      const role = String(res?.data?.role ?? res?.role ?? '');
-      isAdmin = role === 'admin' || role === 'owner';
-    } catch { /* 查不到就按非管理员处理（decideRename 那边还有群主标记兜底） */ }
-    const verdict = decideRename({ card, isSelf: false, isOwner: !!msg?.isOwner, isAdmin, userId, done, recentRenameAt: recent });
-    if (!verdict.rename) return;
-    const action = assertAllowedAction(ADMIN_ACTIONS.renameCard);
-    await bot.request(action, { group_id: Number(String(key).replace('group:', '')), user_id: Number(userId), card: verdict.newCard });
-    done.add(verdict.key);
-    recent.push(Date.now());
-    if (recent.length > 50) recent.splice(0, recent.length - 50);
-    log(`[rename] 冒名守卫：${msg?.sender ?? userId} 的昵称像 bot 名 ⇒ 已改成「${verdict.newCard}」（${verdict.reason}）`);
+      // 先查身份：只有确认是普通群员才写；查询失败/超时/空响应/非 ok 一律不写
+      let role = '';
+      try {
+        const res = await bot.request(ADMIN_ACTIONS.memberInfo, { group_id: Number(groupId), user_id: Number(userId), no_cache: true });
+        if (res?.status === 'ok') role = String(res?.data?.role ?? '');
+      } catch (error) {
+        log(`[rename] 成员身份查询失败，跳过改名（${userId}）：${error?.message ?? error}`);
+        return;
+      }
+      if (!role) {
+        log(`[rename] 成员身份查询为空/未确认，跳过改名（${userId}）`);
+        return;
+      }
+      if (role === 'admin' || role === 'owner') return;
+      const verdict = decideRename({ card, isSelf: false, isOwner: !!msg?.isOwner, userId, done, recentRenameAt: recent, isAdmin: false });
+      if (!verdict.rename) return;
+      if (adminDryRun()) {
+        log(`[rename] 干跑：本应将 ${msg?.sender ?? userId} 的名片改为「${verdict.newCard}」（${verdict.reason}）`);
+        return;
+      }
+      const action = assertAllowedAction(ADMIN_ACTIONS.renameCard);
+      await bot.request(action, { group_id: Number(groupId), user_id: Number(userId), card: verdict.newCard });
+      done.add(verdict.key);
+      recent.push(Date.now());
+      if (recent.length > 50) recent.splice(0, recent.length - 50);
+      log(`[rename] 冒名守卫：${msg?.sender ?? userId} 的昵称像 bot 名 ⇒ 已改成「${verdict.newCard}」（${verdict.reason}）`);
+    } finally {
+      renameInFlight.delete(first.key);
+    }
   }
 
   function recordSentMessagesV2(key, messages) {
@@ -13390,8 +13481,10 @@ async function main() {
   function startAdminTimers() {
     if (!adminEnabled()) return;
     const c = adminCfg();
-    if (c.dryRun && c.dryRunUntil > 0) {
-      log(`[admin] 干跑模式：到 ${new Date(c.dryRunUntil).toLocaleString('zh-CN')} 自动转为生效`);
+    if (c.dryRun && c.dryRunAutoApply === true && c.dryRunUntil > 0) {
+      log(`[admin] 干跑模式：到 ${new Date(c.dryRunUntil).toLocaleString('zh-CN')} 自动转为生效（显式开启『到期自动生效』）`);
+    } else if (c.dryRun) {
+      log('[admin] 干跑模式：长期（需手动关闭才生效）');
     }
     const timer = setInterval(() => { try { checkDryRunExpiry(); } catch (error) { log(`[admin] 干跑到期检查异常：${error?.message ?? error}`); } }, 600000);
     timer.unref?.();
@@ -13562,7 +13655,7 @@ async function main() {
     // 更早的未读由桥接在收尾时**自动标已读**（owner 2026-11-27 明确要求："给模型最近未读时把前面的标记已读"）。
     // 挑选逻辑在 src/agy-prompt.js 的 pickNewestWithinBudget（纯函数，有回归）；输出仍是时间正序。
     // 水位 = 看到的最新技术（maxShown）：否则最新优先会让水位永远卡在最旧那段 ⇒ 每轮重复给同一批、旧未读永远排不出去 ✗
-    if (v2ToolEnabled('getUnread')) {
+    if (force || v2ToolEnabled('getUnread')) {
       const { picked, skippedOlder } = pickNewestWithinBudget({
         items: st.unread,
         maxItems: maxUnread,
@@ -13673,7 +13766,7 @@ async function main() {
         return '';
       }
     })();
-    const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 180000);
+    const preSleepMs = preSleepWaitMsCfg();
     // 热聊窗口：回复后**留在回合里等**，而不是收尾让桥接重新拉一轮（2026-12-14 owner 定案）。
     // 以前的做法是"回完就结束回合 + 窗口内普通消息再唤醒" ⇒ 每轮重新注入 ~20KB 提示词，
     // 一轮 cacheMiss 6~8K token（约 ¥0.04）。改成回合内 wait 待命：窗口重置靠 wait 返回，
@@ -13895,7 +13988,7 @@ async function main() {
         lines.push(`【群管理】你在群 ${gid} 是管理员：可以 qq_request_mute 提议禁言（桥接会自己核验证据，证据不足会被拒）、可以 qq_propose_announcement 起草群公告（必须群主在私聊里回复「通过」才会发布）。`);
         lines.push(`只对两种情况动手：①同一个人 2 分钟内重复发同一句话/同一张图 5 次以上；②持续辱骂你（针对你、累计 3 条以上）。观点不同、开玩笑、吐槽你、骂别人——都不算，别动手，也别威胁群友。`);
         lines.push(`你没有也不许提：踢人、全员禁言、改群名群名片、群相册、群文件、设/撤管理员。群友问起就直说"这些我不碰"。`);
-        lines.push(`当前模式：${dryNow ? `干跑（只记录 + 私聊通知群主，不真的禁言${c.dryRunUntil > Date.now() ? `，还剩约 ${Math.max(1, Math.round((c.dryRunUntil - Date.now()) / 3600000))} 小时自动生效` : ''}）` : '已生效'}${
+        lines.push(`当前模式：${dryNow ? (c.dryRunAutoApply === true && c.dryRunUntil > Date.now() ? `干跑（只记录 + 私聊通知群主，不真的禁言，约 ${Math.max(1, Math.round((c.dryRunUntil - Date.now()) / 3600000))} 小时后自动生效）` : '干跑（只记录 + 私聊通知群主，不真的禁言；长期，需手动关闭）') : '已生效'}${
           Object.entries(moderationLog.mutedUntil).filter(([, t]) => Number(t) > Date.now()).length
             ? `；正在禁言中：${Object.entries(moderationLog.mutedUntil).filter(([, t]) => Number(t) > Date.now()).map(([k]) => k.split(':')[1]).join(', ')}`
             : ''}`);
@@ -13993,7 +14086,7 @@ async function main() {
     const roleLine = roleState.role ? `【当前角色】${roleState.role}（完整角色卡请调用 qq_get_prompt 查看）\n\n` : '';
     const st = getSocialV2State(key);
     const tokenLine = `【会话令牌】${st.agentToken}（调用二代状态工具时请在参数中带上此令牌）\n\n`;
-    const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 180000);
+    const preSleepMs = preSleepWaitMsCfg();
     return `${roleLine}${tokenLine}【提醒】你还没有完成回合收尾。请调用 qq_set_wake_config 设置下一次唤醒条件（例如继续潜水多久、@/名字/关键词/提问/概率/指定成员等），或者调用 qq_mark_read 表示你看过且决定不接。这是为了防止你忘记收尾后进入“永眠”。注意：设置潜水前先用 qq_wait_for_messages(timeoutMs=${preSleepMs}) 完成沉睡前观察；等待期间有人说话时查看 newMessages，判断不需要你参与即可收尾。`;
   }
 
@@ -15017,7 +15110,12 @@ async function main() {
       // 是否 @ 了机器人：好感度记账与群管理（攻击判定）都要用，这里算一次。
       const atSelf = Array.isArray(event?.message)
         && event.message.some((seg) => seg?.type === 'at' && String(seg?.data?.qq) === String(event?.self_id ?? ''));
-      appendSocialV2Message(key, sender, textContent, plainContent, quoteTargetIsSelf, isOwner, event.message_id ?? event.msg_id ?? null, mediaList, event.user_id ?? null, extractForwardIds(event.message ?? []), atSelf);
+      const appendedMsg = appendSocialV2Message(key, sender, textContent, plainContent, quoteTargetIsSelf, isOwner, event.message_id ?? event.msg_id ?? null, mediaList, event.user_id ?? null, extractForwardIds(event.message ?? []), atSelf);
+      // [11] 重复投递：已入库过，停止后续副作用（语音回填、好感度、群管理、唤醒…）。
+      if (appendedMsg?.duplicate === true) {
+        log(`[incoming] 重复投递已忽略（messageId=${event.message_id ?? event.msg_id ?? ''}），跳过后续处理`);
+        return;
+      }
       // 语音转写是异步的：入库时还是占位符 `[语音]`，拿到转写后再原地回填那条消息
       // （默认 8s 的唤醒合并窗口远大于常见的 1~2s 识别耗时，AI 读到的通常已是转写文本）。
       // 失败/超时就保持占位符 —— 转写是锦上添花，绝不能让消息入库受它影响。

@@ -50,7 +50,9 @@ test('one closing action can acknowledge the read watermark after the full obser
   assert.match(prefix, /qq_mark_read\(throughSeq=/);
   assert.match(prefix, /qq_set_wake_config\(config=[^)]*throughSeq=/);
   assert.match(prefix, /不需先 mark_read/);
-  assert.match(prefix, /qq_wait_for_messages\(timeoutMs=300000\)/);
+  assert.match(prefix, /preSleepWaitMs 为准/);
+    assert.ok(!/timeoutMs=300000/.test(prefix), '预设不应写死已会变化的观察时长');
+    assert.ok(!/5 分钟观察/.test(prefix), '预设不应写死 5 分钟观察');
   assert.match(prefix, /短等待不能代替/);
   assert.match(prefix, /preSleepWaitRemainingMs[^。]*继续等待/);
   assert.match(prefix, /若你参与回复[^。]*重新观察/);
@@ -65,7 +67,7 @@ test('pre-reply quiet checks, waiting for replies and pre-sleep observation have
   assert.match(prefix, /【等下文】[^\n]*purpose="messages", timeoutMs=30000~60000/);
   assert.match(prefix, /【回复后】[^\n]*qq_wait_for_messages\(purpose="messages"\)[^\n]*一轮最多等这一次/);
   assert.match(prefix, /短静默不算沉睡前观察/);
-  assert.match(prefix, /5 分钟观察不是回复的前置条件/);
+  assert.match(prefix, /观察不是回复的前置条件/);
   assert.match(prefix, /只有准备收尾时[^。]*preSleepWaitRemainingMs/);
 });
 

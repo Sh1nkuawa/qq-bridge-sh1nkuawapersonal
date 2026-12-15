@@ -61,6 +61,7 @@ export function assertAllowedAction(action) {
 export const DEFAULT_ADMIN_CFG = {
   enabled: true,
   dryRun: true,                 // 干跑：只记录 + 通知 owner，不真的禁言
+  dryRunAutoApply: false,       // 到期自动生效的显式开关（只有 true 且 dryRunUntil>0 才到点自动生效；否则一直干跑）
   groupIds: [],                 // 空 = 用 allow.groups
   spam: {
     enabled: true,
@@ -97,7 +98,7 @@ export const DEFAULT_ADMIN_CFG = {
   announceTemplates: [...DEFAULT_ANNOUNCE_TEMPLATES],
   // 攻击机器人时用的那几句（语气硬一点，但仍然不骂人）
   announceTemplatesAttack: [...DEFAULT_ANNOUNCE_TEMPLATES_ATTACK],
-  dryRunUntil: 0,               // 干跑截止时间戳（毫秒）；>0 时到点自动转为生效；0=不自动
+  dryRunUntil: 0,               // 干跑截止时间戳（毫秒）；0=不设期限。仅在 dryRunAutoApply=true 时，到点才自动生效
   notifyOwner: true,
   maxRecords: 500,
   announcement: {
@@ -135,6 +136,7 @@ export function mergeAdminConfig(raw) {
   };
   out.enabled = out.enabled !== false;
   out.dryRun = out.dryRun !== false;
+  out.dryRunAutoApply = out.dryRunAutoApply === true;
   out.notifyOwner = out.notifyOwner !== false;
   out.announceInGroup = out.announceInGroup === true;
   out.spam.enabled = out.spam.enabled !== false;
@@ -179,13 +181,14 @@ export function mergeAdminConfig(raw) {
 /**
  * 现在是不是干跑？
  * - dryRun=false → 立刻生效（不看 dryRunUntil）
- * - dryRun=true 且 dryRunUntil>0 → 到点前干跑，到点后**自动生效**（不用手动关）
- * - dryRun=true 且 dryRunUntil=0 → 一直干跑，直到手动关
+ * - dryRun=true 且 dryRunAutoApply=true 且 dryRunUntil>0 → 到点前干跑，到点后**自动生效**
+ * - 其它 dryRun=true → 一直干跑，直到手动关（哪怕 dryRunUntil 已过期）
+ *   到期自动生效必须是显式选择：旧配置里遗留的 dryRunUntil 不能让"勾着干跑"静默变成真禁言。
  */
 export function isDryRun(cfg, now = Date.now()) {
   const c = mergeAdminConfig(cfg);
   if (!c.dryRun) return false;
-  if (c.dryRunUntil > 0 && now >= c.dryRunUntil) return false;
+  if (c.dryRunAutoApply === true && c.dryRunUntil > 0 && now >= c.dryRunUntil) return false;
   return true;
 }
 
@@ -200,6 +203,7 @@ export function isDryRun(cfg, now = Date.now()) {
  */
 export function shouldAnnounceDryRunExpiry(cfg, announcedUntil = 0, now = Date.now()) {
   if (!cfg || cfg.dryRun !== true) return false;
+  if (cfg.dryRunAutoApply !== true) return false; // 没开『到期自动生效』→ 不会到点转生效，不通知
   const until = Number(cfg.dryRunUntil) || 0;
   if (until <= 0) return false;          // 没设截止时间 → 没有"到点"这回事
   if (Number(now) < until) return false; // 还没到点
@@ -209,7 +213,7 @@ export function shouldAnnounceDryRunExpiry(cfg, announcedUntil = 0, now = Date.n
 export function dryRunRemainingMs(cfg, now = Date.now()) {
   const c = mergeAdminConfig(cfg);
   if (!isDryRun(c, now)) return 0;
-  return c.dryRunUntil > 0 ? Math.max(0, c.dryRunUntil - now) : -1;
+  return (c.dryRunAutoApply === true && c.dryRunUntil > 0) ? Math.max(0, c.dryRunUntil - now) : -1;
 }
 
 // ── 指纹 ───────────────────────────────────────────────────────────────────

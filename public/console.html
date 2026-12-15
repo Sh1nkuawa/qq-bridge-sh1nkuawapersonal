@@ -2241,6 +2241,11 @@ button:active:not(:disabled) {
         <label style="flex:1">私聊通知我</label><input type="checkbox" id="v2AdminNotifyOwner" style="width:auto">
       </div>
       <div class="row">
+        <label style="flex:1">到期自动生效（显式；不勾则一直干跑）</label><input type="checkbox" id="v2AdminDryRunAuto" style="width:auto">
+        <label style="flex:1">干跑截止时间</label><input type="datetime-local" id="v2AdminDryRunUntil" style="flex:1">
+      </div>
+      <div class="row"><span class="meta" id="v2AdminDryRunState"></span></div>
+      <div class="row">
         <label style="flex:1">同文本重复阈值</label><input type="number" id="v2AdminSpamText" min="2" max="20" style="width:70px">
         <label style="flex:1">同图重复阈值</label><input type="number" id="v2AdminSpamImage" min="2" max="20" style="width:70px">
         <label style="flex:1">刷屏窗口（秒）</label><input type="number" id="v2AdminSpamWindow" min="10" style="width:80px">
@@ -3354,6 +3359,29 @@ async function loadV2Config() {
     const admNotice = adm.announcement || {};
     document.getElementById('v2AdminEnabled').checked = adm.enabled !== false;
     document.getElementById('v2AdminDryRun').checked = adm.dryRun !== false;
+    {
+      const dryRunUntilMs = Number(adm.dryRunUntil) || 0;
+      const toLocalInput = (ms) => { const d = new Date(ms); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+      document.getElementById('v2AdminDryRunAuto').checked = adm.dryRunAutoApply === true;
+      document.getElementById('v2AdminDryRunUntil').value = dryRunUntilMs > 0 ? toLocalInput(dryRunUntilMs) : '';
+      window.__refreshAdminDryState = () => {
+        const el = document.getElementById('v2AdminDryRunState'); if (!el) return;
+        const on = document.getElementById('v2AdminDryRun').checked;
+        const auto = document.getElementById('v2AdminDryRunAuto').checked;
+        const raw = document.getElementById('v2AdminDryRunUntil').value;
+        const ms = raw ? Date.parse(raw) : NaN;
+        let text;
+        if (!on) text = '实际：已生效（会真的禁言）';
+        else if (auto && Number.isFinite(ms) && ms > 0) text = ms > Date.now() ? `实际：干跑，${new Date(ms).toLocaleString('zh-CN')} 后自动生效` : '实际：已生效（干跑期限已过，且已显式开启『到期自动生效』）';
+        else text = '实际：干跑（长期，需手动关闭）';
+        el.textContent = text;
+      };
+      window.__refreshAdminDryState();
+      if (!window.__v2AdminDryBound) {
+        window.__v2AdminDryBound = true;
+        for (const id of ['v2AdminDryRun', 'v2AdminDryRunAuto', 'v2AdminDryRunUntil']) document.getElementById(id)?.addEventListener('change', () => window.__refreshAdminDryState?.());
+      }
+    }
     document.getElementById('v2AdminAnnounceInGroup').checked = adm.announceInGroup === true;
     document.getElementById('v2AdminNotifyOwner').checked = adm.notifyOwner !== false;
     document.getElementById('v2AdminSpamText').value = admSpam.sameTextCount ?? 5;
@@ -3395,6 +3423,13 @@ function clampInt(value, min, max, fallback) {
 
 async function saveV2Config() {
   const tools = {};
+  // [01] 干跑：只有同时勾『到期自动生效』并填了未来时间，才保存期限；否则清掉旧期限（长期干跑）
+  const adminDryRunOn = document.getElementById('v2AdminDryRun').checked;
+  const adminDryRunAutoOn = document.getElementById('v2AdminDryRunAuto').checked;
+  const adminDryRunUntilRaw = document.getElementById('v2AdminDryRunUntil').value;
+  const adminDryRunUntilMs = adminDryRunUntilRaw ? Date.parse(adminDryRunUntilRaw) : NaN;
+  const adminDryRunTimed = adminDryRunOn && adminDryRunAutoOn && Number.isFinite(adminDryRunUntilMs) && adminDryRunUntilMs > 0;
+  const adminDryRunFields = { dryRun: adminDryRunOn, dryRunAutoApply: adminDryRunTimed, dryRunUntil: adminDryRunTimed ? adminDryRunUntilMs : 0 };
   document.querySelectorAll('[data-v2-tool]').forEach(el => { tools[el.dataset.v2Tool] = el.checked; });
   const body = {
     enabled: document.getElementById('v2Enabled').checked,
@@ -3479,7 +3514,9 @@ async function saveV2Config() {
     },
     admin: {
       enabled: document.getElementById('v2AdminEnabled').checked,
-      dryRun: document.getElementById('v2AdminDryRun').checked,
+      dryRun: adminDryRunFields.dryRun,
+      dryRunAutoApply: adminDryRunFields.dryRunAutoApply,
+      dryRunUntil: adminDryRunFields.dryRunUntil,
       announceInGroup: document.getElementById('v2AdminAnnounceInGroup').checked,
       notifyOwner: document.getElementById('v2AdminNotifyOwner').checked,
       whitelist: document.getElementById('v2AdminWhitelist').value.split(/[,，\s]+/).map(s => s.trim()).filter(Boolean),
